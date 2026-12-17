@@ -7,15 +7,173 @@
   const SORT_KEY = 'linkDiarySort';
   const BUDDY_HIDDEN_KEY = 'linkDiaryBuddyHidden';
   const CATEGORIES = ['Repositories', 'Work Tools', 'Learning', 'Resources', 'Other'];
-  const ENTRY_TYPES = ['link', 'contact', 'note', 'photo'];
-  const ICONS = ['🔗', '📁', '💻', '🧰', '📚', '📊', '⭐', '👤', '📞', '📧', '📝', '🖼️'];
+  const ENTRY_TYPES = ['link', 'contact', 'note', 'photo', 'file'];
+  const ICONS = ['🔗', '📁', '💻', '🧰', '📚', '📊', '⭐', '👤', '📞', '📧', '📝', '🖼️', '📄', '📦'];
   const DEFAULT_ICON = '🔗';
   const DEFAULT_CATEGORY = 'Other';
   const TYPE_DEFAULTS = {
     link: { icon: '🔗', label: 'Link', titlePlaceholder: 'e.g. HR Dashboard on GitHub' },
     contact: { icon: '👤', label: 'Contact', titlePlaceholder: 'e.g. Rahul Sharma — CA' },
     note: { icon: '📝', label: 'Note', titlePlaceholder: 'e.g. Monthly TDS Checklist' },
-    photo: { icon: '🖼️', label: 'Photo', titlePlaceholder: 'e.g. Office ID Card' }
+    photo: { icon: '🖼️', label: 'Photo', titlePlaceholder: 'e.g. Office ID Card' },
+    file: { icon: '📄', label: 'File', titlePlaceholder: 'e.g. Tax Return FY 2025-26' }
+  };
+
+  /* IndexedDB binary store for user-uploaded files (keeps localStorage lean) */
+  const FILE_DB_NAME = 'linkDiaryFiles_v1';
+  const FILE_STORE_NAME = 'files';
+  const MAX_EXPORT_FILE_BYTES = Math.round(1.5 * 1024 * 1024);
+  const SAFE_IMAGE_MIMES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/webp',
+    'image/gif',
+    'image/bmp',
+    'image/avif'
+  ]);
+  const PREVIEW_TEXT_EXTS = new Set([
+    'TXT', 'MD', 'CSV', 'JSON', 'LOG', 'JS', 'TS', 'CSS', 'HTML', 'HTM', 'XML', 'PY', 'YML', 'YAML', 'INI', 'SQL'
+  ]);
+  let fileDbPromise = null;
+
+  const formatFileSize = (bytes) => {
+    const b = Math.max(0, Number(bytes) || 0);
+    if (b < 1024) return `${b} B`;
+    const kb = b / 1024;
+    if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+    const mb = kb / 1024;
+    if (mb < 1024) return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+    const gb = mb / 1024;
+    return `${gb.toFixed(2)} GB`;
+  };
+
+  const getFileExt = (fileName, fileMime = '') => {
+    const base = String(fileName || '').trim();
+    const dot = base.lastIndexOf('.');
+    if (dot > 0 && dot < base.length - 1) {
+      return base.slice(dot + 1).replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 5) || 'FILE';
+    }
+    const sub = String(fileMime || '').split('/')[1] || '';
+    const cleanSub = sub.split('+')[0].replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 5);
+    return cleanSub || 'FILE';
+  };
+
+  const suggestFileIcon = (fileName, fileMime = '') => {
+    const mime = String(fileMime || '').toLowerCase();
+    const ext = getFileExt(fileName, fileMime);
+    if (mime.startsWith('image/') || ['PNG', 'JPG', 'JPEG', 'WEBP', 'GIF', 'SVG'].includes(ext)) return '🖼️';
+    if (['ZIP', 'RAR', '7Z', 'TAR', 'GZ', 'MP4', 'MOV', 'MKV', 'MP3', 'WAV', 'EXE', 'APK'].includes(ext) || mime.startsWith('audio/') || mime.startsWith('video/')) {
+      return '📦';
+    }
+    if (['PDF', 'DOC', 'DOCX', 'XLS', 'XLSX', 'PPT', 'PPTX', 'CSV', 'TXT', 'MD', 'JSON'].includes(ext) || mime.startsWith('text/')) {
+      return '📄';
+    }
+    return '📁';
+  };
+
+  const openFileDb = () => {
+    if (typeof indexedDB === 'undefined') {
+      return Promise.reject(new Error('IndexedDB unavailable'));
+    }
+    if (fileDbPromise) return fileDbPromise;
+    fileDbPromise = new Promise((resolve, reject) => {
+      try {
+        const req = indexedDB.open(FILE_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(FILE_STORE_NAME)) {
+            db.createObjectStore(FILE_STORE_NAME, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          db.onversionchange = () => {
+            db.close();
+            fileDbPromise = null;
+          };
+          resolve(db);
+        };
+        req.onerror = () => {
+          fileDbPromise = null;
+          reject(req.error || new Error('Could not open file storage'));
+        };
+      } catch (err) {
+        fileDbPromise = null;
+        reject(err);
+      }
+    });
+    return fileDbPromise;
+  };
+
+  const putFileBlob = async (id, blob, meta = {}) => {
+    const db = await openFileDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(FILE_STORE_NAME, 'readwrite');
+      tx.objectStore(FILE_STORE_NAME).put({
+        id,
+        blob,
+        name: String(meta.name || ''),
+        type: String(meta.type || blob.type || ''),
+        size: Number(meta.size) || blob.size || 0,
+        savedAt: Date.now()
+      });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error || new Error('Failed to store file'));
+      tx.onabort = () => reject(tx.error || new Error('File store aborted'));
+    });
+  };
+
+  const getFileBlob = async (id) => {
+    if (!id) return null;
+    try {
+      const db = await openFileDb();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(FILE_STORE_NAME, 'readonly');
+        const req = tx.objectStore(FILE_STORE_NAME).get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error || new Error('Failed to read file'));
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const deleteFileBlob = async (id) => {
+    if (!id) return;
+    try {
+      const db = await openFileDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(FILE_STORE_NAME, 'readwrite');
+        tx.objectStore(FILE_STORE_NAME).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      /* ignore cleanup failures */
+    }
+  };
+
+  const blobToDataUrl = (blob) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('Read failed'));
+      reader.readAsDataURL(blob);
+    });
+
+  const dataUrlToBlob = (dataUrl, fallbackMime = '') => {
+    const match = /^data:([^;,]+)?(?:;base64)?,(.*)$/i.exec(String(dataUrl || ''));
+    if (!match) return null;
+    try {
+      const mime = match[1] || fallbackMime || 'application/octet-stream';
+      const binary = atob(match[2]);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    } catch {
+      return null;
+    }
   };
 
   const $ = (id) => document.getElementById(id);
@@ -121,6 +279,10 @@
     let phone = '';
     let email = '';
     let photo = '';
+    let fileId = '';
+    let fileName = '';
+    let fileSize = 0;
+    let fileMime = '';
     let name = String(raw.name ?? '').trim().slice(0, 70);
 
     if (type === 'link') {
@@ -139,6 +301,13 @@
       photo = safePhotoSrc(String(raw.photo ?? raw.url ?? ''));
       if (!photo) return null;
       if (!name) name = 'Saved photo';
+    } else if (type === 'file') {
+      fileName = String(raw.fileName ?? '').trim().slice(0, 160);
+      fileSize = Math.max(0, Math.floor(Number(raw.fileSize) || 0));
+      fileMime = String(raw.fileMime ?? '').trim().slice(0, 120);
+      fileId = String(raw.fileId ?? rawId).trim().slice(0, 80) || rawId;
+      if (!fileName) return null;
+      if (!name) name = fileName.slice(0, 70);
     }
 
     return {
@@ -148,6 +317,10 @@
       phone,
       email,
       photo,
+      fileId,
+      fileName,
+      fileSize,
+      fileMime,
       name,
       category,
       icon,
@@ -182,6 +355,9 @@
   let pendingDeleteId = null;
   let viewingEntryId = null;
   let pendingPhotoData = '';
+  let pendingFile = null;
+  let pendingFileMeta = null;
+  let activePreviewUrl = '';
   let toastTimer = null;
   let draggedCardId = null;
   let pointerDownBlocked = false;
@@ -319,7 +495,10 @@
       if (typeFilter && e.type !== typeFilter) return false;
       if (specialFilter === 'duplicates' && !dupIds.has(e.id)) return false;
       if (specialFilter === 'no-notes' && e.note) return false;
-      return [e.name, e.url, e.phone, e.email, e.note, e.category, e.type].join(' ').toLowerCase().includes(query);
+      return [e.name, e.url, e.phone, e.email, e.note, e.category, e.type, e.fileName, e.fileMime]
+        .join(' ')
+        .toLowerCase()
+        .includes(query);
     });
 
     return sortEntriesList(filtered, sortMode);
@@ -340,6 +519,9 @@
     if (entry.type === 'note') return entry.note || entry.name;
     if (entry.type === 'photo') {
       return safeHttpUrl(entry.photo) || [entry.name, entry.note].filter(Boolean).join(' — ');
+    }
+    if (entry.type === 'file') {
+      return [entry.name, entry.fileName, formatFileSize(entry.fileSize), entry.note].filter(Boolean).join(' · ');
     }
     return entry.name;
   };
@@ -392,6 +574,21 @@
       };
     }
 
+    if (e.type === 'file') {
+      const ext = getFileExt(e.fileName, e.fileMime);
+      const sizeStr = formatFileSize(e.fileSize);
+      return {
+        bodyHtml: `<div class="file-card-row" data-view="${safeId}" title="${escapeHtml(e.fileName)}">
+            <span class="file-ext">${escapeHtml(ext)}</span>
+            <div class="file-meta">
+              <div class="file-name">${escapeHtml(e.fileName)}</div>
+              <div class="file-size">${escapeHtml(sizeStr)}${e.fileMime ? ` · ${escapeHtml(e.fileMime)}` : ''}</div>
+            </div>
+          </div>${e.note ? `<p class="note">${escapeHtml(e.note)}</p>` : ''}`,
+        primaryControl: `<button type="button" class="b sm pri" data-download="${safeId}">Download</button>`
+      };
+    }
+
     const verifiedHref = safeHttpUrl(e.url);
     return {
       bodyHtml: `<div class="url" title="${escapeHtml(e.url)}">${escapeHtml(formatDisplayUrl(e.url))}</div>${
@@ -434,7 +631,7 @@
       }</b>${
         entries.length
           ? 'Try another search, type, collection, or clear active filter.'
-          : 'Select Add item to save a link, contact, note, or photo.'
+          : 'Select Add item to save a link, contact, note, photo, or file.'
       }</div>`;
       return;
     }
@@ -495,7 +692,7 @@
 
   /* ===== Add / Edit Dialog ===== */
   const clearFormErrors = () => {
-    ['urlErr', 'nameErr', 'contactErr', 'photoErr', 'noteErr'].forEach((id) => {
+    ['urlErr', 'nameErr', 'contactErr', 'photoErr', 'fileErr', 'noteErr'].forEach((id) => {
       $(id).hidden = true;
       $(id).textContent = '';
     });
@@ -562,6 +759,7 @@
     $('linkFields').hidden = nextType !== 'link';
     $('contactFields').hidden = nextType !== 'contact';
     $('photoFields').hidden = nextType !== 'photo';
+    $('fileFields').hidden = nextType !== 'file';
 
     const meta = TYPE_DEFAULTS[nextType];
     $('name').placeholder = meta.titlePlaceholder;
@@ -571,7 +769,9 @@
         ? 'Write your note, checklist, or details...'
         : nextType === 'photo'
           ? 'Caption or context (optional)'
-          : 'What is this for?';
+          : nextType === 'file'
+            ? 'Notes, summary, or password hint (optional)'
+            : 'What is this for?';
 
     const isEditing = Boolean($('eid').value);
     $('dTitle').textContent = isEditing ? `Edit ${meta.label.toLowerCase()}` : `Add ${meta.label.toLowerCase()}`;
@@ -599,12 +799,35 @@
     $('dup').hidden = !isDuplicate;
   };
 
+  const setFilePreview = (meta = null) => {
+    const box = $('fileInfo');
+    const clearBtn = $('clearAnyFileBtn');
+    if (!meta || !meta.name) {
+      box.hidden = true;
+      box.innerHTML = '';
+      clearBtn.hidden = true;
+      return;
+    }
+    const ext = getFileExt(meta.name, meta.mime);
+    box.innerHTML = `<span class="file-ext">${escapeHtml(ext)}</span>
+      <div class="file-meta">
+        <div class="file-name">${escapeHtml(meta.name)}</div>
+        <div class="file-size">${escapeHtml(formatFileSize(meta.size))}${meta.mime ? ` · ${escapeHtml(meta.mime)}` : ''}</div>
+      </div>`;
+    box.hidden = false;
+    clearBtn.hidden = false;
+  };
+
   const openForm = (entry = null) => {
     $('form').reset();
     clearFormErrors();
     $('dup').hidden = true;
     pendingPhotoData = '';
     setPhotoPreview('');
+    pendingFile = null;
+    pendingFileMeta = null;
+    setFilePreview(null);
+    $('anyFile').value = '';
     $('eid').value = entry ? entry.id : '';
 
     const type = entry ? entry.type : 'link';
@@ -626,6 +849,14 @@
           $('photoUrl').value = entry.photo || '';
           setPhotoPreview(entry.photo || '');
         }
+      } else if (type === 'file') {
+        pendingFileMeta = {
+          fileId: entry.fileId || entry.id,
+          name: entry.fileName,
+          size: entry.fileSize,
+          mime: entry.fileMime
+        };
+        setFilePreview(pendingFileMeta);
       }
     } else {
       $('cat').value = CATEGORIES[0];
@@ -713,6 +944,52 @@
     setPhotoPreview('');
   });
 
+  const attachPendingFile = (file) => {
+    if (!file) return;
+    $('fileErr').hidden = true;
+    pendingFile = file;
+    const fileName = String(file.name || 'file').trim().slice(0, 160) || 'file';
+    const fileMime = String(file.type || '').trim().slice(0, 120);
+    pendingFileMeta = {
+      fileId: pendingFileMeta?.fileId || '',
+      name: fileName,
+      size: Math.max(0, Number(file.size) || 0),
+      mime: fileMime
+    };
+    setFilePreview(pendingFileMeta);
+    if (!$('name').value.trim()) {
+      const cleanTitle = fileName.replace(/\.[^.]+$/, '').trim() || fileName;
+      $('name').value = cleanTitle.slice(0, 70);
+    }
+    if (!$('eid').value) {
+      $('icon').value = suggestFileIcon(fileName, fileMime);
+    }
+  };
+
+  $('anyFile').addEventListener('change', (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (file) attachPendingFile(file);
+  });
+
+  $('fileFields').addEventListener('dragover', (ev) => {
+    ev.preventDefault();
+  });
+
+  $('fileFields').addEventListener('drop', (ev) => {
+    const file = ev.dataTransfer?.files?.[0];
+    if (!file) return;
+    ev.preventDefault();
+    attachPendingFile(file);
+  });
+
+  $('clearAnyFileBtn').addEventListener('click', () => {
+    pendingFile = null;
+    pendingFileMeta = null;
+    $('anyFile').value = '';
+    setFilePreview(null);
+    $('fileErr').hidden = true;
+  });
+
   $('dlg').addEventListener('paste', async (ev) => {
     if ($('etype').value !== 'photo') return;
     const items = ev.clipboardData?.items;
@@ -732,8 +1009,10 @@
     }
   });
 
-  $('form').addEventListener('submit', (ev) => {
+  let isSubmittingForm = false;
+  $('form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    if (isSubmittingForm) return;
     clearFormErrors();
 
     const type = ENTRY_TYPES.includes($('etype').value) ? $('etype').value : 'link';
@@ -749,10 +1028,18 @@
       firstBadEl = $('name');
     }
 
+    const existingId = $('eid').value;
+    const existingIndex = existingId ? entries.findIndex((x) => x.id === existingId) : -1;
+    const existing = existingIndex >= 0 ? entries[existingIndex] : null;
+
     let validUrl = '';
     let phoneVal = '';
     let emailVal = '';
     let photoVal = '';
+    let fileIdVal = '';
+    let fileNameVal = '';
+    let fileSizeVal = 0;
+    let fileMimeVal = '';
 
     if (type === 'link') {
       validUrl = normalizeInputUrl($('url').value) || '';
@@ -786,6 +1073,24 @@
         hasError = true;
         firstBadEl = firstBadEl || $('photoFile');
       }
+    } else if (type === 'file') {
+      const keepExistingFile = Boolean(existing && existing.type === 'file' && pendingFileMeta && !pendingFile);
+      if (!pendingFile && !keepExistingFile) {
+        $('fileErr').textContent = 'Please choose any file to store.';
+        $('fileErr').hidden = false;
+        hasError = true;
+        firstBadEl = firstBadEl || $('anyFile');
+      } else if (pendingFile && pendingFileMeta) {
+        fileIdVal = (existing && existing.fileId) || existing?.id || makeId();
+        fileNameVal = pendingFileMeta.name;
+        fileSizeVal = pendingFileMeta.size;
+        fileMimeVal = pendingFileMeta.mime;
+      } else if (keepExistingFile) {
+        fileIdVal = existing.fileId || existing.id;
+        fileNameVal = existing.fileName;
+        fileSizeVal = existing.fileSize;
+        fileMimeVal = existing.fileMime;
+      }
     }
 
     if (hasError) {
@@ -793,17 +1098,51 @@
       return;
     }
 
-    const existingId = $('eid').value;
-    const existingIndex = existingId ? entries.findIndex((x) => x.id === existingId) : -1;
-    const existing = existingIndex >= 0 ? entries[existingIndex] : null;
+    const itemId = type === 'file' && !existing && fileIdVal ? fileIdVal : existing ? existing.id : makeId();
+    if (type === 'file' && pendingFile) {
+      isSubmittingForm = true;
+      const saveBtn = $('form').querySelector('button[type="submit"]');
+      const prevBtnText = saveBtn ? saveBtn.textContent : '';
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving…';
+      }
+      try {
+        await putFileBlob(fileIdVal || itemId, pendingFile, pendingFileMeta);
+        fileIdVal = fileIdVal || itemId;
+      } catch (err) {
+        $('fileErr').textContent =
+          err && err.name === 'QuotaExceededError'
+            ? 'Not enough browser storage space for this file.'
+            : 'Could not save this file in browser storage.';
+        $('fileErr').hidden = false;
+        $('anyFile').focus();
+        isSubmittingForm = false;
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = prevBtnText;
+        }
+        return;
+      } finally {
+        isSubmittingForm = false;
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = prevBtnText;
+        }
+      }
+    }
 
     const item = {
-      id: existing ? existing.id : makeId(),
+      id: itemId,
       type,
       url: validUrl,
       phone: phoneVal,
       email: emailVal,
       photo: photoVal,
+      fileId: type === 'file' ? fileIdVal : '',
+      fileName: type === 'file' ? fileNameVal : '',
+      fileSize: type === 'file' ? fileSizeVal : 0,
+      fileMime: type === 'file' ? fileMimeVal : '',
       name: nameVal.slice(0, 70),
       category: CATEGORIES.includes($('cat').value) ? $('cat').value : DEFAULT_CATEGORY,
       icon: ICONS.includes($('icon').value) ? $('icon').value : TYPE_DEFAULTS[type].icon,
@@ -812,22 +1151,55 @@
       createdAt: existing ? existing.createdAt : Date.now()
     };
 
+    const orphanedFileId =
+      existing && existing.type === 'file' && type !== 'file' && existing.fileId ? existing.fileId : '';
+
     if (existing) {
       entries[existingIndex] = item;
     } else {
       entries.unshift(item);
     }
 
+    pendingFile = null;
+    pendingFileMeta = null;
     saveEntries();
+    if (orphanedFileId) deleteFileBlob(orphanedFileId);
     $('dlg').close();
     const label = TYPE_DEFAULTS[type].label;
     toast(existing ? `${label} updated` : `${label} saved`);
   });
 
-  /* ===== View Note / Photo Dialog ===== */
-  const openViewDialog = (entry) => {
+  /* ===== View Note / Photo / File Dialog ===== */
+  const revokeActivePreviewUrl = () => {
+    if (activePreviewUrl) {
+      URL.revokeObjectURL(activePreviewUrl);
+      activePreviewUrl = '';
+    }
+  };
+
+  const downloadFileEntry = async (entry) => {
+    if (!entry || entry.type !== 'file') return false;
+    const rec = await getFileBlob(entry.fileId || entry.id);
+    if (!rec || !rec.blob) {
+      toast('File content is not available in this browser');
+      return false;
+    }
+    const blobUrl = URL.createObjectURL(rec.blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = entry.fileName || rec.name || 'download';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    return true;
+  };
+
+  const openViewDialog = async (entry) => {
+    revokeActivePreviewUrl();
     viewingEntryId = entry.id;
     $('viewTitle').textContent = entry.name;
+    $('viewDownloadBtn').hidden = entry.type !== 'file';
     const body = $('viewBody');
     if (entry.type === 'photo') {
       const validPhoto = safePhotoSrc(entry.photo);
@@ -836,7 +1208,10 @@
           ? `<img class="view-photo" src="${escapeHtml(validPhoto)}" alt="${escapeHtml(entry.name)}">`
           : '<p class="view-note">Photo unavailable</p>'
       }${entry.note ? `<p class="view-note">${escapeHtml(entry.note)}</p>` : ''}`;
-    } else if (entry.type === 'contact') {
+      $('viewDlg').showModal();
+      return;
+    }
+    if (entry.type === 'contact') {
       const lines = [
         entry.phone ? `Phone: ${entry.phone}` : '',
         entry.email ? `Email: ${entry.email}` : '',
@@ -845,16 +1220,91 @@
         .filter(Boolean)
         .join('\n');
       body.innerHTML = `<p class="view-note">${escapeHtml(lines || entry.name)}</p>`;
-    } else {
-      body.innerHTML = `<p class="view-note">${escapeHtml(entry.note || entry.url || entry.name)}</p>`;
+      $('viewDlg').showModal();
+      return;
     }
+    if (entry.type === 'file') {
+      const ext = getFileExt(entry.fileName, entry.fileMime);
+      const headerHtml = `<div class="file-card-row">
+        <span class="file-ext">${escapeHtml(ext)}</span>
+        <div class="file-meta">
+          <div class="file-name">${escapeHtml(entry.fileName)}</div>
+          <div class="file-size">${escapeHtml(formatFileSize(entry.fileSize))}${entry.fileMime ? ` · ${escapeHtml(entry.fileMime)}` : ''}</div>
+        </div>
+      </div>`;
+      body.innerHTML = `${headerHtml}<p class="view-note" id="fileViewStatus">Loading preview…</p>${
+        entry.note ? `<p class="view-note">${escapeHtml(entry.note)}</p>` : ''
+      }`;
+      $('viewDlg').showModal();
+
+      const rec = await getFileBlob(entry.fileId || entry.id);
+      if (viewingEntryId !== entry.id || !$('viewDlg').open) return;
+
+      const statusEl = $('fileViewStatus');
+      if (!rec || !rec.blob) {
+        if (statusEl) statusEl.textContent = 'File content not found in this browser. Re-attach the file via Edit.';
+        return;
+      }
+
+      const mime = String(entry.fileMime || rec.blob.type || '').toLowerCase();
+      if (SAFE_IMAGE_MIMES.has(mime)) {
+        activePreviewUrl = URL.createObjectURL(rec.blob);
+        const img = document.createElement('img');
+        img.className = 'view-photo';
+        img.src = activePreviewUrl;
+        img.alt = entry.name;
+        if (statusEl) statusEl.replaceWith(img);
+      } else if (mime === 'application/pdf' || ext === 'PDF') {
+        const pdfBlob = mime === 'application/pdf' ? rec.blob : new Blob([rec.blob], { type: 'application/pdf' });
+        activePreviewUrl = URL.createObjectURL(pdfBlob);
+        const frame = document.createElement('iframe');
+        frame.className = 'view-pdf';
+        frame.src = activePreviewUrl;
+        frame.title = entry.fileName;
+        if (statusEl) statusEl.replaceWith(frame);
+      } else if (mime.startsWith('video/')) {
+        activePreviewUrl = URL.createObjectURL(rec.blob);
+        const video = document.createElement('video');
+        video.className = 'view-media';
+        video.controls = true;
+        video.src = activePreviewUrl;
+        if (statusEl) statusEl.replaceWith(video);
+      } else if (mime.startsWith('audio/')) {
+        activePreviewUrl = URL.createObjectURL(rec.blob);
+        const audio = document.createElement('audio');
+        audio.className = 'view-media';
+        audio.controls = true;
+        audio.src = activePreviewUrl;
+        if (statusEl) statusEl.replaceWith(audio);
+      } else if (mime.startsWith('text/') || mime === 'application/json' || PREVIEW_TEXT_EXTS.has(ext)) {
+        if (rec.blob.size <= 250 * 1024) {
+          const textContent = await rec.blob.text();
+          if (viewingEntryId !== entry.id || !$('viewDlg').open) return;
+          const pre = document.createElement('pre');
+          pre.className = 'view-note';
+          pre.textContent = textContent;
+          if (statusEl) statusEl.replaceWith(pre);
+        } else if (statusEl) {
+          statusEl.textContent = 'Large text file — select Download to view full contents.';
+        }
+      } else if (statusEl) {
+        statusEl.textContent = 'Ready to download. Select Download below to open or save this file.';
+      }
+      return;
+    }
+    body.innerHTML = `<p class="view-note">${escapeHtml(entry.note || entry.url || entry.name)}</p>`;
     $('viewDlg').showModal();
   };
 
   $('viewCloseBtn').addEventListener('click', () => $('viewDlg').close());
   $('viewDoneBtn').addEventListener('click', () => $('viewDlg').close());
+  $('viewDlg').addEventListener('close', revokeActivePreviewUrl);
   $('viewDlg').addEventListener('click', (ev) => {
     if (ev.target === $('viewDlg')) $('viewDlg').close();
+  });
+  $('viewDownloadBtn').addEventListener('click', async () => {
+    const entry = entries.find((x) => x.id === viewingEntryId);
+    if (entry) await downloadFileEntry(entry);
   });
   $('viewCopyBtn').addEventListener('click', async () => {
     const entry = entries.find((x) => x.id === viewingEntryId);
@@ -883,9 +1333,13 @@
   });
   $('confirmOkBtn').addEventListener('click', () => {
     if (!pendingDeleteId) return;
+    const victim = entries.find((x) => x.id === pendingDeleteId);
     entries = entries.filter((x) => x.id !== pendingDeleteId);
     closeDeleteConfirm();
     saveEntries();
+    if (victim && victim.type === 'file' && victim.fileId) {
+      deleteFileBlob(victim.fileId);
+    }
     toast('Item deleted');
   });
 
@@ -1092,6 +1546,8 @@
     let entry;
     if ((entry = findByAttr('view'))) {
       openViewDialog(entry);
+    } else if ((entry = findByAttr('download'))) {
+      await downloadFileEntry(entry);
     } else if ((entry = findByAttr('pin'))) {
       entry.pinned = !entry.pinned;
       saveEntries();
@@ -1145,8 +1601,28 @@
   });
 
   /* ===== Backup Export & Import ===== */
-  $('exportBtn').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(entries, null, 2)], { type: 'application/json' });
+  $('exportBtn').addEventListener('click', async () => {
+    const out = [];
+    let skippedLargeFiles = 0;
+    for (const entry of entries) {
+      if (entry.type === 'file') {
+        const rec = await getFileBlob(entry.fileId || entry.id);
+        if (rec && rec.blob && rec.blob.size <= MAX_EXPORT_FILE_BYTES) {
+          try {
+            const fileData = await blobToDataUrl(rec.blob);
+            out.push({ ...entry, fileData });
+            continue;
+          } catch {
+            skippedLargeFiles += 1;
+          }
+        } else if (rec && rec.blob) {
+          skippedLargeFiles += 1;
+        }
+      }
+      out.push({ ...entry });
+    }
+
+    const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -1155,7 +1631,11 @@
     anchor.click();
     document.body.removeChild(anchor);
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    toast('Backup downloaded');
+    toast(
+      skippedLargeFiles > 0
+        ? `Backup downloaded (${skippedLargeFiles} large file${skippedLargeFiles > 1 ? 's' : ''} kept locally only)`
+        : 'Backup downloaded'
+    );
   });
 
   $('importBtn').addEventListener('click', () => $('file').click());
@@ -1164,7 +1644,7 @@
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(reader.result);
         const rawList = Array.isArray(parsed)
@@ -1178,41 +1658,77 @@
           entries.filter((e) => e.type === 'link' && e.url).map((e) => normalizeUrlForCompare(e.url))
         );
         const existingSignatures = new Set(
-          entries.map((e) => `${e.type}|${e.name}|${e.phone}|${e.email}|${e.note}`)
+          entries.map(
+            (e) => `${e.type}|${e.name}|${e.phone}|${e.email}|${e.note}|${e.fileName || ''}|${e.fileSize || 0}`
+          )
         );
         const existingIds = new Set(entries.map((e) => e.id));
+        const existingFileIds = new Set(entries.filter((e) => e.fileId).map((e) => e.fileId));
         let added = 0;
         let skipped = 0;
+        let missingFileBodies = 0;
 
-        rawList.forEach((rawItem, idx) => {
+        for (let idx = 0; idx < rawList.length; idx++) {
+          const rawItem = rawList[idx];
           const sanitized = sanitizeEntry(rawItem, idx);
           if (!sanitized) {
             skipped += 1;
-            return;
+            continue;
           }
           if (sanitized.type === 'link') {
             const compareKey = normalizeUrlForCompare(sanitized.url);
             if (existingUrls.has(compareKey)) {
               skipped += 1;
-              return;
+              continue;
             }
             existingUrls.add(compareKey);
           } else {
-            const sig = `${sanitized.type}|${sanitized.name}|${sanitized.phone}|${sanitized.email}|${sanitized.note}`;
+            const sig = `${sanitized.type}|${sanitized.name}|${sanitized.phone}|${sanitized.email}|${sanitized.note}|${
+              sanitized.fileName || ''
+            }|${sanitized.fileSize || 0}`;
             if (existingSignatures.has(sig)) {
               skipped += 1;
-              return;
+              continue;
             }
             existingSignatures.add(sig);
           }
           while (existingIds.has(sanitized.id)) sanitized.id = makeId();
           existingIds.add(sanitized.id);
+
+          if (sanitized.type === 'file') {
+            let targetFileId = sanitized.fileId || sanitized.id;
+            while (existingFileIds.has(targetFileId)) targetFileId = makeId();
+            sanitized.fileId = targetFileId;
+            existingFileIds.add(targetFileId);
+
+            if (typeof rawItem.fileData === 'string' && rawItem.fileData.startsWith('data:')) {
+              const restoredBlob = dataUrlToBlob(rawItem.fileData, sanitized.fileMime);
+              if (restoredBlob) {
+                try {
+                  await putFileBlob(targetFileId, restoredBlob, {
+                    name: sanitized.fileName,
+                    type: sanitized.fileMime,
+                    size: restoredBlob.size || sanitized.fileSize
+                  });
+                } catch {
+                  missingFileBodies += 1;
+                }
+              } else {
+                missingFileBodies += 1;
+              }
+            } else {
+              missingFileBodies += 1;
+            }
+          }
+
           entries.push(sanitized);
           added += 1;
-        });
+        }
 
         saveEntries();
-        if (added > 0 && skipped > 0) {
+        if (added > 0 && missingFileBodies > 0) {
+          toast(`${added} imported (${missingFileBodies} file${missingFileBodies > 1 ? 's' : ''} need re-attach)`);
+        } else if (added > 0 && skipped > 0) {
           toast(`${added} item${added > 1 ? 's' : ''} imported (${skipped} skipped)`);
         } else if (added > 0) {
           toast(`${added} item${added > 1 ? 's' : ''} imported`);
@@ -2326,9 +2842,14 @@
       const dueTasks = openTasks.filter((t) => t.dueAt && t.dueAt <= nowMs);
       const scheduledTasks = openTasks.filter((t) => t.dueAt && t.dueAt > nowMs);
       const repeatingTasks = openTasks.filter((t) => t.repeat !== 'none');
+      const fileEntries = entries.filter((e) => e.type === 'file');
+      const totalFileBytes = fileEntries.reduce((sum, e) => sum + (Number(e.fileSize) || 0), 0);
 
       const items = [
         `<li><strong>Items:</strong> ${entries.length} total (${pinnedCount} pinned)${typeCounts.length ? ` · ${escapeHtml(typeCounts.join(', '))}` : ''}${topCat && topCat[1] ? ` · Top: ${escapeHtml(topCat[0])}` : ''}</li>`,
+        fileEntries.length
+          ? `<li><strong>Stored files:</strong> ${fileEntries.length} file${fileEntries.length === 1 ? '' : 's'} (${escapeHtml(formatFileSize(totalFileBytes))} total)</li>`
+          : '',
         dupIds.size
           ? `<li class="analysis-warn">⚠ ${dupIds.size} duplicate link entries share the same URL</li>`
           : `<li><strong>Duplicates:</strong> None detected</li>`,
