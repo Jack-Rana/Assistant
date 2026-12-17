@@ -245,6 +245,17 @@
       min-width: 0;
     }
 
+    .file-card-row[data-view] {
+      cursor: pointer;
+    }
+
+    .file-drop-box {
+      padding: 10px;
+      border-radius: 12px;
+      border: 1.5px dashed var(--line);
+      background: color-mix(in srgb, var(--chip) 45%, var(--card));
+    }
+
     .file-ext {
       font-size: 10px;
       font-weight: 800;
@@ -512,7 +523,7 @@
         </svg>
         <div>
           <h1>Link Diary</h1>
-          <p class="sub">Your personal directory for links, contacts, notes &amp; photos</p>
+          <p class="sub">Your personal directory for links, contacts, notes, photos &amp; files</p>
         </div>
       </div>
       <div class="actions">
@@ -622,8 +633,8 @@
 
       <div id="fileFields" hidden>
         <div class="field">
-          <label for="anyFile">Select any file (PDF, Excel, Word, ZIP, Audio, Video, Code, etc.) *</label>
-          <div class="photo-box">
+          <label for="anyFile">Upload or drop any file (.html, .pdf, Excel, Word, ZIP, media, etc.) *</label>
+          <div class="photo-box file-drop-box">
             <input id="anyFile" type="file" class="in">
             <div class="file-card-row" id="fileInfo" hidden></div>
             <div class="photo-actions">
