@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Link Diary">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="description" content="Link Diary — your personal offline-first directory for links, contacts, notes, and photos with collections, search, JSON backup, and Wticky assistant.">
+  <title>Link Diary</title>
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./styles.css">
+  <style>
+    /* Window-style card boxes & 1 / 2 / 3 per-row adaptive grid */
+    .grid {
+      grid-template-columns: 1fr;
+      grid-auto-flow: dense;
+      gap: 14px;
+    }
+
+    @media (min-width: 600px) {
+      .grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .card.sz-1 {
+        grid-column: span 2;
+      }
+    }
+
+    @media (min-width: 880px) {
+      .grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+      }
+
+      .card.sz-3 {
+        grid-column: span 2;
+      }
+
+      .card.sz-2 {
+        grid-column: span 3;
+      }
+
+      .card.sz-1 {
+        grid-column: span 6;
+      }
+    }
+
+    .card {
+      --card-acc: var(--acc);
+      padding: 0;
+      min-height: 0;
+      overflow: hidden;
+      border-top: 3px solid var(--card-acc);
+      box-shadow: 0 6px 18px -12px #0004;
+      transition: transform 0.14s, box-shadow 0.14s, opacity 0.12s;
+    }
+
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 24px -14px #0005;
+    }
+
+    .card[data-type="contact"] {
+      --card-acc: #3b82f6;
+    }
+
+    .card[data-type="note"] {
+      --card-acc: var(--gold);
+    }
+
+    .card[data-type="photo"] {
+      --card-acc: #a855f7;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px -4px #0f766e55;
+      display: block;
+    }
+
+    .win-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 12px;
+      background: linear-gradient(180deg, var(--chip), color-mix(in srgb, var(--chip) 55%, var(--card)));
+      border-bottom: 1px solid var(--line);
+    }
+
+    .win-dots {
+      display: inline-flex;
+      gap: 4px;
+      margin-right: 2px;
+      flex-shrink: 0;
+    }
+
+    .win-dots i {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--muted);
+      opacity: 0.45;
+    }
+
+    .win-dots i:first-child {
+      background: var(--card-acc);
+      opacity: 0.9;
+    }
+
+    .win-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .win-bar .ico {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      font-size: 14px;
+      background: var(--card);
+      border: 1px solid var(--line);
+    }
+
+    .win-bar .card-title {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.15px;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+    }
+
+    .win-bar .cat {
+      font-size: 10.5px;
+      font-weight: 600;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 2px 7px;
+      white-space: nowrap;
+    }
+
+    .win-body {
+      padding: 12px 14px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .win-body .note {
+      margin: 0;
+      white-space: pre-line;
+      max-height: 120px;
+      overflow: auto;
+    }
+
+    .contact-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+    }
+
+    .contact-link {
+      color: var(--acc);
+      text-decoration: none;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
+    .contact-link:hover {
+      text-decoration: underline;
+    }
+
+    .win-photo {
+      width: 100%;
+      max-height: 170px;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--chip);
+      cursor: zoom-in;
+      display: block;
+    }
+
+    .card .foot {
+      padding: 12px 14px 14px;
+      margin-top: auto;
+    }
+
+    /* Soften card and dialog-title X buttons so they aren't overly bright */
+    .card .ia .b.sm.dng,
+    .mh .b.sm {
+      --face: var(--soft);
+      --edge: var(--soft-d);
+      --txt: var(--muted);
+    }
+
+    .card .ia .b.sm.dng:hover,
+    .card .ia .b.sm.dng:focus-visible {
+      --txt: var(--danger);
+    }
+
+    .mh .b.sm:hover,
+    .mh .b.sm:focus-visible {
+      --txt: var(--ink);
+    }
+
+    /* Multi-type form & photo preview */
+    .type-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .photo-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .photo-preview {
+      max-width: 100%;
+      max-height: 180px;
+      object-fit: contain;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--chip);
+    }
+
+    .photo-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    dialog.view-modal {
+      width: min(620px, calc(100% - 28px));
+    }
+
+    .view-photo {
+      max-width: 100%;
+      max-height: 68vh;
+      display: block;
+      margin: 0 auto 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--chip);
+    }
+
+    .view-note {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 14px;
+      margin: 0;
+      max-height: 60vh;
+      overflow: auto;
+    }
+
+    @media (max-width: 480px) {
+      .type-tabs {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    /* WALL-E Bot upgrade, priority badges, and data/time mood reactions */
+    .tk-opts {
+      grid-template-columns: 1fr 1fr 1fr;
+    }
+
+    .prio-tag {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      padding: 1px 5px;
+      border-radius: 6px;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+
+    .prio-urgent {
+      background: color-mix(in srgb, var(--danger) 18%, transparent);
+      color: var(--danger);
+    }
+
+    .prio-high {
+      background: color-mix(in srgb, var(--gold) 22%, transparent);
+      color: var(--gold);
+    }
+
+    .walle-head-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--chip);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    #bb {
+      border-top: 3px solid var(--acc);
+    }
+
+    #bd[data-mood="alert"] #bb {
+      border-top-color: var(--danger);
+    }
+
+    #bd[data-mood="sleepy"] #bb {
+      border-top-color: var(--gold);
+    }
+
+    #av {
+      width: 90px;
+      height: 90px;
+    }
+
+    .walle-head {
+      transform-box: fill-box;
+      transform-origin: center bottom;
+      transition: transform 0.25s ease;
+    }
+
+    .walle-pupil,
+    .walle-led {
+      transition: fill 0.25s ease;
+    }
+
+    #bd[data-mood="proud"] .walle-head {
+      transform: translateY(-2px);
+    }
+
+    #bd[data-mood="proud"] .walle-pupil,
+    #bd[data-mood="proud"] .walle-led {
+      fill: #34d399;
+    }
+
+    #bd[data-mood="sleepy"] .eye {
+      transform: scaleY(0.55);
+      animation: none;
+    }
+
+    #bd[data-mood="sleepy"] .walle-pupil {
+      fill: #f2b84b;
+    }
+
+    #bd[data-mood="sleepy"] #av {
+      animation: bob 4.8s ease-in-out infinite;
+    }
+
+    #bd[data-mood="alert"] #av {
+      animation: walleAlert 1.1s ease-in-out infinite;
+    }
+
+    #bd[data-mood="alert"] .walle-pupil,
+    #bd[data-mood="alert"] .walle-led {
+      fill: #fb7185;
+    }
+
+    #bd[data-mood="alert"] .av-badge {
+      animation: badgePulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes walleAlert {
+      0%, 100% {
+        transform: translateY(0) rotate(0deg);
+      }
+      35% {
+        transform: translateY(-5px) rotate(-3deg);
+      }
+      70% {
+        transform: translateY(-3px) rotate(3deg);
+      }
+    }
+
+    @keyframes badgePulse {
+      0%, 100% {
+        transform: scale(1);
+      }
+      50% {
+        transform: scale(1.16);
+      }
+    }
+
+    @media (max-width: 560px) {
+      #av {
+        width: 78px;
+        height: 78px;
+      }
+      .tk-opts {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+  </style>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand-row">
+        <svg class="brand-mark" viewBox="0 0 64 64" width="40" height="40" aria-hidden="true">
+          <rect width="64" height="64" rx="16" fill="#0f766e" />
+          <rect x="20" y="34" width="24" height="19" rx="4" fill="#e5a93c" stroke="#9a6a0c" stroke-width="1.5" />
+          <rect x="23" y="37" width="18" height="6" rx="1.5" fill="#1e293b" />
+          <rect x="25" y="38.5" width="3" height="3" rx="0.8" fill="#2dd4bf" />
+          <rect x="29.5" y="38.5" width="3" height="3" rx="0.8" fill="#2dd4bf" />
+          <rect x="29.5" y="25" width="5" height="9" rx="2" fill="#64748b" />
+          <rect x="27" y="17" width="10" height="4" rx="1.5" fill="#475569" />
+          <g transform="translate(23 19) rotate(-8)">
+            <rect x="-7" y="-6" width="14" height="12" rx="4.5" fill="#e2e8f0" stroke="#1e293b" stroke-width="1.8" />
+            <circle cx="0" cy="0" r="3.6" fill="#0f172a" />
+            <circle cx="0" cy="0" r="2" fill="#2dd4bf" />
+          </g>
+          <g transform="translate(41 19) rotate(8)">
+            <rect x="-7" y="-6" width="14" height="12" rx="4.5" fill="#e2e8f0" stroke="#1e293b" stroke-width="1.8" />
+            <circle cx="0" cy="0" r="3.6" fill="#0f172a" />
+            <circle cx="0" cy="0" r="2" fill="#2dd4bf" />
+          </g>
+        </svg>
+        <div>
+          <h1>Link Diary</h1>
+          <p class="sub">Your personal directory for links, contacts, notes &amp; photos</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="b" id="themeBtn" title="Switch theme" aria-label="Switch theme">◐</button>
+        <button type="button" class="b" id="importBtn">Import</button>
+        <button type="button" class="b" id="exportBtn">Export</button>
+        <button type="button" class="b pri" id="addBtn">+ Add item</button>
+      </div>
+    </header>
+
+    <main>
+      <div class="tools">
+        <div class="search">
+          <input class="in" id="search" type="search" placeholder="Search name, link, contact or note" aria-label="Search items">
+          <kbd id="searchKbd">/</kbd>
+          <button type="button" class="search-clear" id="clearSearch" aria-label="Clear search" title="Clear search" hidden>✕</button>
+        </div>
+        <select class="in sort" id="typeFilter" aria-label="Filter by item type">
+          <option value="">All types</option>
+          <option value="link">🔗 Links</option>
+          <option value="contact">👤 Contacts</option>
+          <option value="note">📝 Notes</option>
+          <option value="photo">🖼️ Photos</option>
+        </select>
+        <select class="in sort" id="sort" aria-label="Sort items">
+          <option value="new">Newest first</option>
+          <option value="custom">Custom order</option>
+          <option value="az">A to Z</option>
+          <option value="old">Oldest first</option>
+        </select>
+      </div>
+
+      <div class="chips" id="chips" role="group" aria-label="Filter by collection"></div>
+      <div class="meta">
+        <span id="count">0 saved items</span>
+        <span id="shown"></span>
+      </div>
+
+      <section class="grid" id="grid" aria-live="polite"></section>
+    </main>
+
+    <footer>Saved in this browser on this device. Export a backup before clearing browser data.</footer>
+  </div>
+
+  <!-- Add / Edit Item Dialog -->
+  <dialog id="dlg" aria-labelledby="dTitle">
+    <form class="modal" id="form" novalidate>
+      <div class="mh">
+        <h2 id="dTitle">Add an item</h2>
+        <button type="button" class="b sm" id="closeBtn" aria-label="Close">✕</button>
+      </div>
+      <input type="hidden" id="eid">
+      <input type="hidden" id="etype" value="link">
+
+      <div class="type-tabs" id="typeTabs" role="group" aria-label="Item type">
+        <button type="button" class="b sm on" data-entry-type="link" aria-pressed="true">🔗 Link</button>
+        <button type="button" class="b sm" data-entry-type="contact" aria-pressed="false">👤 Contact</button>
+        <button type="button" class="b sm" data-entry-type="note" aria-pressed="false">📝 Note</button>
+        <button type="button" class="b sm" data-entry-type="photo" aria-pressed="false">🖼️ Photo</button>
+      </div>
+
+      <div class="field">
+        <label for="name">Display name *</label>
+        <input id="name" type="text" maxlength="70" placeholder="e.g. HR Dashboard on GitHub" required>
+        <div class="field-err" id="nameErr" role="alert" hidden></div>
+      </div>
+
+      <div id="linkFields">
+        <div class="field">
+          <label for="url">Link URL *</label>
+          <input id="url" type="url" placeholder="https://github.com/...">
+          <div class="field-err" id="urlErr" role="alert" hidden></div>
+          <div class="warn" id="dup" hidden>This link is already saved. Saving will add a second copy.</div>
+        </div>
+      </div>
+
+      <div id="contactFields" hidden>
+        <div class="row2">
+          <div class="field">
+            <label for="phone">Phone number</label>
+            <input id="phone" type="tel" maxlength="30" placeholder="e.g. +91 98765 43210">
+          </div>
+          <div class="field">
+            <label for="email">Email address</label>
+            <input id="email" type="email" maxlength="100" placeholder="e.g. name@company.com">
+          </div>
+        </div>
+        <div class="field-err" id="contactErr" role="alert" hidden></div>
+      </div>
+
+      <div id="photoFields" hidden>
+        <div class="field">
+          <label for="photoFile">Photo (upload, paste image, or enter URL) *</label>
+          <div class="photo-box">
+            <input id="photoFile" type="file" accept="image/*" class="in">
+            <input id="photoUrl" type="url" placeholder="Or paste image link (https://...)">
+            <img id="photoPreview" class="photo-preview" alt="Photo preview" hidden>
+            <div class="photo-actions">
+              <button type="button" class="b sm" id="clearPhotoBtn" hidden>Remove photo</button>
+            </div>
+          </div>
+          <div class="field-err" id="photoErr" role="alert" hidden></div>
+        </div>
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label for="cat">Collection</label>
+          <select id="cat"></select>
+        </div>
+        <div class="field">
+          <label for="icon">Icon</label>
+          <select id="icon">
+            <option value="🔗">🔗 Link</option>
+            <option value="📁">📁 Folder</option>
+            <option value="💻">💻 Code</option>
+            <option value="🧰">🧰 Tools</option>
+            <option value="📚">📚 Learning</option>
+            <option value="📊">📊 Reports</option>
+            <option value="⭐">⭐ Favourite</option>
+            <option value="👤">👤 Contact</option>
+            <option value="📞">📞 Phone</option>
+            <option value="📧">📧 Email</option>
+            <option value="📝">📝 Note</option>
+            <option value="🖼️">🖼️ Photo</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="note" id="noteLabel">Short note (optional)</label>
+        <textarea id="note" maxlength="2000" placeholder="What is this for?"></textarea>
+        <div class="field-err" id="noteErr" role="alert" hidden></div>
+      </div>
+
+      <p class="hint">Saved locally on this device only after you select Save.</p>
+      <div class="ma">
+        <button type="button" class="b" id="cancelBtn">Cancel</button>
+        <button type="submit" class="b pri" id="saveBtn">Save item</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- View Note / Photo Dialog -->
+  <dialog id="viewDlg" class="view-modal" aria-labelledby="viewTitle">
+    <div class="modal">
+      <div class="mh">
+        <h2 id="viewTitle">Item preview</h2>
+        <button type="button" class="b sm" id="viewCloseBtn" aria-label="Close">✕</button>
+      </div>
+      <div id="viewBody"></div>
+      <div class="ma">
+        <button type="button" class="b" id="viewCopyBtn">Copy</button>
+        <button type="button" class="b pri" id="viewDoneBtn">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Delete Confirmation Dialog -->
+  <dialog id="confirmDlg" class="confirm-modal" aria-labelledby="confirmTitle">
+    <div class="modal">
+      <div class="mh">
+        <h2 id="confirmTitle">Delete item?</h2>
+        <button type="button" class="b sm" id="confirmCloseBtn" aria-label="Close">✕</button>
+      </div>
+      <p class="confirm-copy" id="confirmText">This saved item will be removed from your diary.</p>
+      <div class="ma">
+        <button type="button" class="b" id="confirmCancelBtn">Cancel</button>
+        <button type="button" class="b dng" id="confirmOkBtn">Delete</button>
+      </div>
+    </div>
+  </dialog>
+
+  <input type="file" id="file" accept="application/json,.json" hidden>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Wticky (WALL-E look) Assistant -->
+  <div id="bd" data-mood="happy">
+    <section id="bb" role="region" aria-label="Wticky assistant"></section>
+    <button type="button" id="av" aria-label="Talk to Wticky" aria-expanded="false" aria-controls="bb" title="Talk to Wticky">
+      <span class="av-badge" id="avBadge" hidden></span>
+      <svg viewBox="0 0 110 110" aria-hidden="true">
+        <!-- Ground shadow -->
+        <ellipse cx="55" cy="103" rx="30" ry="4.5" fill="#00000033" />
+
+        <!-- Tank treads -->
+        <rect x="20" y="75" width="14" height="24" rx="6" fill="#2b2f3a" stroke="#1b1f27" stroke-width="2" />
+        <circle cx="27" cy="82" r="2.6" fill="#8d96a5" />
+        <circle cx="27" cy="92" r="2.6" fill="#8d96a5" />
+        <rect x="76" y="75" width="14" height="24" rx="6" fill="#2b2f3a" stroke="#1b1f27" stroke-width="2" />
+        <circle cx="83" cy="82" r="2.6" fill="#8d96a5" />
+        <circle cx="83" cy="92" r="2.6" fill="#8d96a5" />
+
+        <!-- Left robotic arm -->
+        <path d="M31 61H20v12" fill="none" stroke="#64748b" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M20 73l-3 5m3-5l3 5" stroke="#2b2f3a" stroke-width="2.5" stroke-linecap="round" />
+
+        <!-- Right waving robotic arm -->
+        <g class="arm" style="transform-origin: 79px 61px;">
+          <path d="M79 61h12V48" fill="none" stroke="#64748b" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M91 48l-3-5m3 5l3-5" stroke="#2b2f3a" stroke-width="2.5" stroke-linecap="round" />
+        </g>
+
+        <!-- Compactor body -->
+        <rect x="31" y="53" width="48" height="39" rx="8" fill="#e5a93c" stroke="#9a6a0c" stroke-width="2" />
+        <rect x="31" y="74" width="48" height="18" rx="6" fill="#c98818" />
+        <rect x="35" y="57" width="40" height="15" rx="3.5" fill="#2b2f3a" />
+
+        <!-- Solar / Status chest panel -->
+        <rect x="39" y="61" width="4.5" height="7" rx="1.5" fill="#2dd4bf" id="walleBar1" />
+        <rect x="46" y="61" width="4.5" height="7" rx="1.5" fill="#2dd4bf" id="walleBar2" />
+        <rect x="53" y="61" width="4.5" height="7" rx="1.5" fill="#475569" id="walleBar3" />
+        <circle cx="67" cy="64.5" r="3.4" class="walle-led" fill="#2dd4bf" />
+        <path d="M41 82h28" stroke="#8a5a08" stroke-width="2.5" stroke-linecap="round" />
+
+        <!-- Neck & Binocular Head -->
+        <g class="walle-head">
+          <rect x="51" y="38" width="8" height="16" rx="3" fill="#64748b" stroke="#2b2f3a" stroke-width="1.5" />
+          <rect x="48" y="27" width="14" height="5.5" rx="2.5" fill="#475569" />
+
+          <!-- Left binocular eye -->
+          <g transform="translate(40 29) rotate(-8)">
+            <rect x="-11" y="-9" width="21" height="18" rx="7" fill="#cbd5e1" stroke="#2b2f3a" stroke-width="2" />
+            <g class="eye">
+              <circle cx="0" cy="0" r="6.5" fill="#181c24" />
+              <circle cx="0" cy="0" r="4" class="walle-pupil" fill="#2dd4bf" />
+              <circle cx="-1.6" cy="-1.8" r="1.7" fill="#ffffff" />
+            </g>
+          </g>
+
+          <!-- Right binocular eye -->
+          <g transform="translate(70 29) rotate(8)">
+            <rect x="-10" y="-9" width="21" height="18" rx="7" fill="#cbd5e1" stroke="#2b2f3a" stroke-width="2" />
+            <g class="eye">
+              <circle cx="0" cy="0" r="6.5" fill="#181c24" />
+              <circle cx="0" cy="0" r="4" class="walle-pupil" fill="#2dd4bf" />
+              <circle cx="-1.6" cy="-1.8" r="1.7" fill="#ffffff" />
+            </g>
+          </g>
+        </g>
+      </svg>
+    </button>
+  </div>
+</body>
+</html>

@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Link Diary</title>
+<style>
+:root{--bg:#eef0f2;--card:#fff;--ink:#1b1f27;--muted:#6b7380;--line:#e1e4e8;--acc:#0f766e;--acc-d:#0a524c;--acc-t:#fff;--soft:#fff;--soft-d:#c9ced6;--danger:#c2410c;--danger-d:#8a2e08;--gold:#d99a1c;--chip:#e6e9ed}
+:root[data-theme=dark]{--bg:#14171c;--card:#1c2027;--ink:#e8ebf0;--muted:#8d96a5;--line:#2a2f38;--acc:#2dd4bf;--acc-d:#14877a;--acc-t:#06231f;--soft:#262b34;--soft-d:#12151a;--danger:#fb923c;--danger-d:#9a4a14;--gold:#f2b84b;--chip:#262b34}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Manrope,Inter,"Segoe UI",Arial,sans-serif;min-height:100vh;line-height:1.5}
+.wrap{max-width:1100px;margin:auto;padding:28px 5vw 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:26px}
+h1{font-size:26px;margin:0;letter-spacing:-.4px}.sub{color:var(--muted);font-size:13px}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+
+/* 3D buttons */
+.b{--face:var(--soft);--edge:var(--soft-d);--txt:var(--ink);font:700 13px inherit;font-family:inherit;color:var(--txt);background:var(--face);border:0;border-radius:12px;padding:11px 16px;cursor:pointer;box-shadow:0 4px 0 var(--edge),0 9px 14px -6px #0004;transform:translateY(0);transition:transform .08s,box-shadow .08s}
+.b:hover{transform:translateY(-1px);box-shadow:0 5px 0 var(--edge),0 11px 16px -6px #0004}
+.b:active{transform:translateY(4px);box-shadow:0 0 0 var(--edge),0 2px 4px -2px #0004}
+.b:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.b.pri{--face:var(--acc);--edge:var(--acc-d);--txt:var(--acc-t)}
+.b.dng{--face:var(--danger);--edge:var(--danger-d);--txt:#fff}
+.b.sm{padding:6px 9px;font-size:12px;border-radius:9px;box-shadow:0 3px 0 var(--edge),0 6px 10px -5px #0004}
+.b.sm:hover{box-shadow:0 4px 0 var(--edge),0 8px 12px -5px #0004}
+.b.sm:active{transform:translateY(3px);box-shadow:0 0 0 var(--edge)}
+.b.on{--face:var(--ink);--edge:#000;--txt:var(--bg)}
+:root[data-theme=dark] .b.on{--edge:#000}
+
+.tools{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.in,.field input,.field select,.field textarea{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font:14px inherit;font-family:inherit;width:100%}
+.search{flex:1;min-width:220px;position:relative}.search kbd{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.sort{width:auto}
+.chips{display:flex;gap:9px;flex-wrap:wrap;margin:18px 0 22px;padding-bottom:4px}
+.meta{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin:0 2px 12px}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;min-height:170px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.ico{width:40px;height:40px;border-radius:12px;background:var(--chip);display:grid;place-items:center;font-size:19px}
+.cat{font-size:12px;color:var(--muted)}
+.card h4{font-size:16px;margin:14px 0 2px;overflow-wrap:anywhere}
+.url{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note{font-size:13px;color:var(--muted);margin:10px 0 0}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:16px;gap:8px}
+.foot a{text-decoration:none}.ia{display:flex;gap:7px}
+.pin.on{--face:var(--gold);--edge:#9a6a0c;--txt:#fff}
+.empty{grid-column:1/-1;text-align:center;padding:50px 16px;border:1.5px dashed var(--line);border-radius:18px;color:var(--muted)}
+.empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+
+dialog{border:0;border-radius:20px;padding:0;width:min(500px,calc(100% - 28px));background:var(--card);color:var(--ink);box-shadow:0 25px 80px #0006}
+dialog::backdrop{background:#0a1220a0}
+.modal{padding:24px}.mh{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.mh h2{margin:0;font-size:21px}
+.field{margin:13px 0}.field label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px}
+.field textarea{min-height:64px;resize:vertical}.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hint{font-size:12px;color:var(--muted);margin:0}.ma{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.warn{color:var(--danger);font-size:12px;margin-top:6px;display:none}
+#toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.2s}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+footer{text-align:center;color:var(--muted);font-size:12px;margin-top:40px}
+@media(max-width:560px){.row2{grid-template-columns:1fr}h1{font-size:23px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Buddy assistant */
+#bd{position:fixed;right:16px;bottom:12px;z-index:20;display:flex;flex-direction:column;align-items:flex-end;gap:12px;max-width:calc(100vw - 32px)}
+#bb{display:none;width:min(350px,100%);background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;box-shadow:0 18px 50px -12px #0006;position:relative;margin-right:8px}
+#bb.open{display:block;animation:pop .25s ease-out}
+#bb:after{content:"";position:absolute;right:34px;bottom:-8px;width:14px;height:14px;background:var(--card);border-right:1px solid var(--line);border-bottom:1px solid var(--line);transform:rotate(45deg)}
+.bt{font-size:14px;margin:0 0 10px;font-weight:600}
+.ba{display:flex;gap:8px;flex-wrap:wrap}
+.bm{display:flex;gap:6px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.meter{height:10px;border-radius:8px;background:var(--chip);overflow:hidden}.meter i{display:block;height:100%;background:var(--acc);border-radius:8px;transition:width .4s}
+.tl{max-height:150px;overflow:auto;margin-bottom:4px}.tk{display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 4px 6px 0}.tk.d span{text-decoration:line-through;color:var(--muted)}
+#av{width:84px;height:84px;border:0;background:none;padding:0;cursor:pointer;animation:bob 3s ease-in-out infinite}
+#av svg{width:100%;height:100%;overflow:visible}
+.eye{transform-box:fill-box;transform-origin:center;animation:blink 4s infinite}
+.arm{transform-origin:76px 64px;animation:wave 1.6s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-6px)}}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes wave{0%,100%{transform:rotate(0)}50%{transform:rotate(-28deg)}}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.97)}}
+@media(prefers-reduced-motion:reduce){#av,.eye,.arm{animation:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+ <div><h1>Link Diary</h1><div class="sub">Your personal link directory</div></div>
+ <div class="actions">
+  <button class="b" id="themeBtn" title="Switch theme" aria-label="Switch theme">◐</button>
+  <button class="b" id="importBtn">Import</button>
+  <button class="b" id="exportBtn">Export</button>
+  <button class="b pri" id="addBtn">+ Add link</button>
+ </div>
+</header>
+
+<div class="tools">
+ <div class="search"><input class="in" id="search" placeholder="Search name, link or note" aria-label="Search links"><kbd>/</kbd></div>
+ <select class="in sort" id="sort" aria-label="Sort links"><option value="new">Newest first</option><option value="az">A to Z</option><option value="old">Oldest first</option></select>
+</div>
+<div class="chips" id="chips"></div>
+<div class="meta"><span id="count">0 saved links</span><span id="shown"></span></div>
+<section class="grid" id="grid"></section>
+<footer>Saved in this browser on this device. Export a backup before clearing browser data.</footer>
+</div>
+
+<dialog id="dlg">
+ <form class="modal" id="form">
+  <div class="mh"><h2 id="dTitle">Add a link</h2><button type="button" class="b sm" id="closeBtn" aria-label="Close">✕</button></div>
+  <input type="hidden" id="eid">
+  <div class="field"><label for="url">Link URL *</label><input id="url" type="url" placeholder="https://github.com/..." required><div class="warn" id="dup">This link is already saved. Saving will add a second copy.</div></div>
+  <div class="field"><label for="name">Display name *</label><input id="name" type="text" maxlength="70" placeholder="e.g. HR Dashboard on GitHub" required></div>
+  <div class="row2">
+   <div class="field"><label for="cat">Collection</label><select id="cat"></select></div>
+   <div class="field"><label for="icon">Icon</label><select id="icon"><option value="📁">📁 Folder</option><option value="💻">💻 Code</option><option value="🧰">🧰 Tools</option><option value="📚">📚 Learning</option><option value="🔗">🔗 Link</option><option value="📊">📊 Reports</option><option value="⭐">⭐ Favourite</option></select></div>
+  </div>
+  <div class="field"><label for="note">Short note (optional)</label><textarea id="note" placeholder="What is this link for?"></textarea></div>
+  <p class="hint">Your link is saved only after you select Save link.</p>
+  <div class="ma"><button type="button" class="b" id="cancelBtn">Cancel</button><button class="b pri" type="submit">Save link</button></div>
+ </form>
+</dialog>
+<input type="file" id="file" accept="application/json" hidden>
+<div id="toast" role="status"></div>
+<div id="bd">
+ <div id="bb" role="dialog" aria-live="polite" aria-label="Buddy assistant"></div>
+ <button id="av" aria-label="Talk to Buddy" title="Talk to Buddy">
+  <svg viewBox="0 0 100 100" aria-hidden="true">
+   <ellipse cx="50" cy="95" rx="24" ry="4" fill="#0003"/>
+   <rect x="25" y="60" width="50" height="32" rx="16" fill="#0f766e"/>
+   <path d="M44 62h12l-3 6 3 20-6 4-6-4 3-20z" fill="#d99a1c"/>
+   <g class="arm"><rect x="72" y="52" width="10" height="24" rx="5" fill="#f2c9a0"/></g>
+   <circle cx="50" cy="40" r="28" fill="#f2c9a0"/>
+   <path d="M21 38Q22 10 50 10Q78 10 79 38Q68 22 50 24Q32 22 21 38Z" fill="#2b2f3a"/>
+   <ellipse class="eye" cx="40" cy="42" rx="3.2" ry="4" fill="#1b1f27"/><ellipse class="eye" cx="60" cy="42" rx="3.2" ry="4" fill="#1b1f27"/>
+   <circle cx="33" cy="52" r="4" fill="#f08080" opacity=".5"/><circle cx="67" cy="52" r="4" fill="#f08080" opacity=".5"/>
+   <path d="M41 53Q50 62 59 53" stroke="#1b1f27" stroke-width="3" fill="none" stroke-linecap="round"/>
+  </svg>
+ </button>
+</div>
+
+<script>
+const KEY='linkDiaryEntries_v1',TKEY='linkDiaryTheme',CATS=['Repositories','Work Tools','Learning','Resources','Other'];
+const $=id=>document.getElementById(id);
+let entries=[],cat='';
+try{entries=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){entries=[]}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(entries))}catch(e){toast('Could not save in this browser')}render()};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return u}};
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),1800)}
+
+/* theme */
+function setTheme(t){document.documentElement.dataset.theme=t;try{localStorage.setItem(TKEY,t)}catch(e){}}
+let th;try{th=localStorage.getItem(TKEY)}catch(e){}
+setTheme(th||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'));
+$('themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+
+/* collections */
+$('cat').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');
+function chips(){const n=c=>entries.filter(e=>!c||e.category===c).length;
+ $('chips').innerHTML=['',...CATS].map(c=>`<button class="b sm ${cat===c?'on':''}" data-cat="${c}">${c||'All'} ${n(c)}</button>`).join('')}
+$('chips').onclick=e=>{const b=e.target.closest('[data-cat]');if(b){cat=b.dataset.cat;render()}};
+
+function render(){
+ const q=$('search').value.toLowerCase(),s=$('sort').value;
+ let l=entries.filter(e=>(!cat||e.category===cat)&&[e.name,e.url,e.note,e.category].join(' ').toLowerCase().includes(q));
+ l.sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(s==='az'?a.name.localeCompare(b.name):s==='old'?(+a.id-+b.id):(+b.id-+a.id)));
+ $('count').textContent=`${entries.length} saved link${entries.length===1?'':'s'}`;
+ $('shown').textContent=l.length!==entries.length?`Showing ${l.length}`:'';
+ chips();
+ $('grid').innerHTML=l.length?l.map(e=>`<article class="card">
+  <div class="top"><div class="ico">${esc(e.icon||'🔗')}</div><span class="cat">${esc(e.category)}</span></div>
+  <h4>${esc(e.name)}</h4><div class="url" title="${esc(e.url)}">${esc(host(e.url))}</div>
+  ${e.note?`<p class="note">${esc(e.note)}</p>`:''}
+  <div class="foot"><a class="b sm pri" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">Open</a>
+  <div class="ia"><button class="b sm pin ${e.pinned?'on':''}" title="${e.pinned?'Unpin':'Pin to top'}" data-pin="${e.id}">★</button><button class="b sm" title="Copy link" data-copy="${e.id}">⧉</button><button class="b sm" title="Edit" data-edit="${e.id}">✎</button><button class="b sm dng" title="Delete" data-del="${e.id}">✕</button></div></div>
+ </article>`).join(''):`<div class="empty"><b>${entries.length?'No matching links':'Your diary is empty'}</b>${entries.length?'Try another search or collection.':'Select Add link to save your first repository or website.'}</div>`;
+}
+
+function openForm(e){
+ $('form').reset();$('eid').value=e?.id||'';$('dTitle').textContent=e?'Edit link':'Add a link';$('dup').style.display='none';
+ if(e){$('url').value=e.url;$('name').value=e.name;$('cat').value=e.category;$('icon').value=e.icon;$('note').value=e.note||''}
+ $('dlg').showModal();setTimeout(()=>$('url').focus(),50)}
+$('addBtn').onclick=()=>openForm();
+$('closeBtn').onclick=$('cancelBtn').onclick=()=>$('dlg').close();
+
+/* auto-suggest name, warn on duplicate */
+$('url').addEventListener('input',()=>{const u=$('url').value.trim(),id=$('eid').value;
+ $('dup').style.display=entries.some(e=>e.url===u&&e.id!==id)?'block':'none';
+ if(!$('name').value&&/^https?:\/\//i.test(u)&&host(u).includes('.'))$('name').placeholder=host(u)});
+
+$('form').onsubmit=ev=>{ev.preventDefault();const url=$('url').value.trim();
+ if(!/^https?:\/\//i.test(url)){toast('Enter a full link starting with https://');return}
+ const id=$('eid').value||String(Date.now()),old=entries.find(x=>x.id===id);
+ const item={id,url,name:$('name').value.trim(),category:$('cat').value,icon:$('icon').value,note:$('note').value.trim(),pinned:old?.pinned||false};
+ old?entries[entries.indexOf(old)]=item:entries.unshift(item);
+ save();$('dlg').close();toast(old?'Link updated':'Link saved')};
+
+$('grid').addEventListener('click',ev=>{const g=a=>{const b=ev.target.closest(`[data-${a}]`);return b&&entries.find(x=>x.id===b.dataset[a])};
+ let e;
+ if(e=g('pin')){e.pinned=!e.pinned;save();toast(e.pinned?'Pinned to top':'Unpinned')}
+ else if(e=g('copy')){(navigator.clipboard?navigator.clipboard.writeText(e.url):Promise.reject()).then(()=>toast('Link copied'),()=>toast('Copy not available here'))}
+ else if(e=g('edit'))openForm(e);
+ else if(e=g('del')){if(confirm('Delete this saved link?')){entries=entries.filter(x=>x.id!==e.id);save();toast('Link deleted')}}});
+
+$('search').addEventListener('input',render);$('sort').addEventListener('change',render);
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&!$('dlg').open){e.preventDefault();$('search').focus()}});
+
+/* backup */
+$('exportBtn').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(entries,null,2)],{type:'application/json'}));a.download='link-diary-backup.json';a.click();URL.revokeObjectURL(a.href);toast('Backup downloaded')};
+$('importBtn').onclick=()=>$('file').click();
+$('file').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();
+ r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d))throw 0;let add=0;
+  d.forEach(x=>{if(x&&/^https?:\/\//i.test(x.url||'')&&!entries.some(e=>e.url===x.url)){entries.push({id:String(x.id||Date.now()+add),url:x.url,name:String(x.name||host(x.url)),category:CATS.includes(x.category)?x.category:'Other',icon:x.icon||'🔗',note:x.note||'',pinned:!!x.pinned});add++}});
+  save();toast(add?`${add} link${add>1?'s':''} imported`:'Nothing new to import')}catch(e){toast('Not a valid backup file')}};
+ r.readAsText(f);ev.target.value=''};
+render();
+
+/* ===== Buddy: time-based greeting, care reminders, work follow-up, quiz ===== */
+const BK='linkDiaryBuddy',GOAL=2500,GL=250,bb=$('bb');
+const dayKey=()=>new Date().toLocaleDateString('en-CA');
+let B={date:'',water:0,meals:{},tasks:[]};
+try{B=Object.assign(B,JSON.parse(localStorage.getItem(BK)||'{}'))}catch(e){}
+if(B.date!==dayKey()){B.date=dayKey();B.water=0;B.meals={}}
+const bsave=()=>{try{localStorage.setItem(BK,JSON.stringify(B))}catch(e){}};
+const hr=()=>{const d=new Date();return d.getHours()+d.getMinutes()/60};
+const greet=()=>{const h=new Date().getHours();return 'Hi Boss, '+(h<5||h>=21?'Good night':h<12?'Good morning':h<17?'Good afternoon':'Good evening')+'!'};
+const MEALS=[['breakfast','breakfast','🍳',7,11],['lunch','lunch','🍛',12,16],['snacks','evening snacks','☕',16,18.5],['dinner','dinner','🍽️',19,23]];
+const dueMeals=()=>MEALS.filter(m=>hr()>=m[3]&&hr()<m[4]&&!B.meals[m[0]]);
+const nextIn=d=>{const n=new Date(),t0=new Date(n.getFullYear(),n.getMonth(),n.getDate());let t=new Date(n.getFullYear(),n.getMonth(),d);if(t<t0)t=new Date(n.getFullYear(),n.getMonth()+1,d);return Math.round((t-t0)/864e5)};
+const Q=[
+['Which Excel function returns a list of unique values without a pivot table?','UNIQUE. Combine it with SORT and FILTER for dynamic reports.'],
+['Which shortcut inserts today\'s date in an Excel cell?','Ctrl + ; (semicolon).'],
+['If one glass is 250 ml, how many glasses make 2.5 litres?','10 glasses.'],
+['Which shortcut turns a data range into an Excel Table?','Ctrl + T.'],
+['What has keys but cannot open a single lock?','A keyboard.'],
+['Which lookup keeps working when someone inserts a column in the source data?','XLOOKUP (or INDEX/MATCH). They do not depend on a column number like VLOOKUP does.'],
+['Which Power Query option combines many monthly attendance files saved in one folder?','Get Data > From Folder > Combine & Transform.'],
+['What is the usual employee PF contribution rate on PF wages?','12% (verify current rules and wage ceiling before applying).']];
+let qi=-1,step=0;
+
+function draw(c){
+ bb.innerHTML=`<p class="bt">${c.msg}</p>${c.extra||''}<div class="ba">${(c.acts||[]).map((a,i)=>`<button class="b sm ${a[1]||''}" data-a="${i}">${a[0]}</button>`).join('')}</div>
+ <div class="bm"><button class="b sm" data-m="water" title="Water">💧</button><button class="b sm" data-m="work" title="Work follow-up">📋</button><button class="b sm" data-m="quiz" title="Question">🎲</button><button class="b sm" data-m="next">Next ▶</button><button class="b sm" data-m="x" title="Hide">✕</button></div>`;
+ bb.cur=c;bb.classList.add('open')}
+const say=m=>draw({msg:m,acts:[['Next ▶','pri',next]]});
+function addTask(){const i=$('tin'),v=i.value.trim();if(!v)return;B.tasks.push({t:v.slice(0,80),done:false});bsave();draw(C.work());$('tin').focus()}
+
+const C={
+ greet:()=>({msg:`${greet()} 👋<br>I'm Buddy, your work assistant.`,extra:`<p class="hint" style="margin:0 0 10px">💧 ${B.water} ml · 🍽️ ${Object.keys(B.meals).length}/4 meals · 📋 ${B.tasks.filter(t=>!t.done).length} pending</p>`,acts:[["Let's start",'pri',next]]}),
+ meal:m=>({msg:`${m[2]} Boss, did you have your ${m[1]}?`,acts:[['Yes','pri',()=>{B.meals[m[0]]=1;bsave();say('Good. Proper food keeps you sharp for the work ahead 👍')}],['Not yet','',()=>say(`Please have your ${m[1]} soon, Boss. Pending work can wait 15 minutes.`)]]}),
+ water:()=>{const p=Math.min(100,Math.round(B.water/GOAL*100));return{msg:'💧 Did you drink water, Boss?',extra:`<div class="meter"><i style="width:${p}%"></i></div><p class="hint" style="margin:6px 0 10px">${B.water} ml of ${GOAL} ml today · ${B.water/GL} glasses (1 glass = ${GL} ml)</p>`,
+  acts:[['Yes, +1 glass','pri',()=>{B.water+=GL;bsave();const r=GOAL-B.water;say(r<=0?'🎉 Goal reached, Boss! Well done. Keep sipping if the day is hot.':`Nice! ${B.water} ml done. ${r} ml left, about ${Math.ceil(r/GL)} more glasses.`)}],
+  ['Not yet','',()=>say('Please drink a glass now, Boss (250 ml). Awareness: most adults need roughly 2 to 3 litres of fluids a day, more in hot weather. Your goal here is 2,500 ml.')]]}},
+ work:()=>{const open=B.tasks.filter(t=>!t.done).length;
+  const list=B.tasks.length?`<div class="tl">${B.tasks.map((t,i)=>`<div class="tk ${t.done?'d':''}"><button class="b sm ${t.done?'pri':''}" data-t="${i}" aria-label="Toggle done">✓</button><span>${esc(t.t)}</span></div>`).join('')}</div>`:'';
+  return{msg:open?`📋 ${open} follow-up${open>1?'s':''} pending, Boss. Any update?`:'📋 Boss, what are today\'s top work items? Payroll, attendance, compliance, recruitment?',
+  extra:list+`<div style="display:flex;gap:8px;margin:8px 0 10px"><input class="in" id="tin" placeholder="Add a follow-up" style="padding:8px 10px;font-size:13px"><button class="b sm pri" data-add>Add</button></div>`,
+  acts:B.tasks.some(t=>t.done)?[['Clear completed','',()=>{B.tasks=B.tasks.filter(t=>!t.done);bsave();draw(C.work())}]]:[]}},
+ stat:()=>({msg:`📅 Compliance check, Boss: TDS deposit (usually 7th) in ${nextIn(7)} days, PF and ESIC (usually 15th) in ${nextIn(15)} days. Is payroll data ready? Please verify this month's exact due dates.`,
+  acts:[['Ready','pri',()=>say('Good. Keep the challan and ECR proofs filed.')],['Not yet','',()=>{B.tasks.push({t:'Get payroll and statutory data ready',done:false});bsave();say('Added to your follow-ups 📋 Let\'s close it today.')}]]}),
+ quiz:()=>{let n;do{n=Math.floor(Math.random()*Q.length)}while(n===qi);qi=n;const[q,a]=Q[n];
+  return{msg:'🎲 Quick question, Boss: '+q,acts:[['Show answer','pri',()=>draw({msg:'💡 '+a,acts:[['Another question','',()=>draw(C.quiz())],['Next ▶','pri',next]]})],['Skip','',next]]}}
+};
+function next(){const s=[...dueMeals().map(m=>()=>C.meal(m)),C.water,C.work,C.stat,C.quiz];draw(s[step++%s.length]())}
+
+bb.addEventListener('click',e=>{
+ const a=e.target.closest('[data-a]'),m=e.target.closest('[data-m]'),t=e.target.closest('[data-t]');
+ if(a)bb.cur.acts[+a.dataset.a][2]();
+ else if(t){const x=B.tasks[+t.dataset.t];x.done=!x.done;bsave();draw(C.work())}
+ else if(e.target.closest('[data-add]'))addTask();
+ else if(m){const k=m.dataset.m;k==='x'?bb.classList.remove('open'):k==='next'?next():draw(C[k]())}});
+bb.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='tin'){e.preventDefault();addTask()}});
+$('av').onclick=()=>bb.classList.contains('open')?bb.classList.remove('open'):draw(C.greet());
+setTimeout(()=>draw(C.greet()),700);
+setInterval(()=>{if(!$('dlg').open)next()},40*60*1000);
+</script>
+</body>
+</html>
