@@ -40,6 +40,7 @@
   const BROWSER_INLINE_EXT_MIME = {
     HTML: 'text/html',
     HTM: 'text/html',
+    XHTML: 'text/html',
     PDF: 'application/pdf',
     SVG: 'image/svg+xml',
     PNG: 'image/png',
@@ -225,6 +226,111 @@
     if (rec && rec.blob) return rec.blob;
     if (entry.fileData) return dataUrlToBlob(entry.fileData, entry.fileMime);
     return null;
+  };
+
+  const fileUrlCache = new Map();
+  const fileUrlPending = new Map();
+
+  const fileEntrySig = (entry) =>
+    `${entry.fileId || entry.id}|${entry.fileName || ''}|${entry.fileSize || 0}|${entry.fileMime || ''}`;
+
+  const revokeFileCacheEntry = (entryId) => {
+    const cached = fileUrlCache.get(entryId);
+    if (cached && cached.url) {
+      URL.revokeObjectURL(cached.url);
+    }
+    fileUrlCache.delete(entryId);
+  };
+
+  window.addEventListener('pagehide', () => {
+    fileUrlCache.forEach((item) => {
+      if (item && item.url) URL.revokeObjectURL(item.url);
+    });
+    fileUrlCache.clear();
+  });
+
+  const syncCardFileLinks = (entryId, url) => {
+    const gridEl = $('grid');
+    if (!gridEl || !url) return;
+    gridEl.querySelectorAll(`[data-file-link="${CSS.escape(entryId)}"]`).forEach((el) => {
+      if (el.tagName === 'A') {
+        el.href = url;
+        return;
+      }
+      const a = document.createElement('a');
+      a.className = el.className;
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.setAttribute('data-file-link', entryId);
+      a.textContent = el.textContent;
+      el.replaceWith(a);
+    });
+  };
+
+  const ensureFileObjectUrl = async (entry) => {
+    if (!entry || entry.type !== 'file') return null;
+    const sig = fileEntrySig(entry);
+    const cached = fileUrlCache.get(entry.id);
+    if (cached && cached.sig === sig) return cached;
+    if (fileUrlPending.has(entry.id)) return fileUrlPending.get(entry.id);
+
+    const task = (async () => {
+      const storedBlob = await getStoredBlobForEntry(entry);
+      if (!storedBlob) return null;
+
+      let tabMime = resolveBrowserTabMime(entry.fileName, entry.fileMime);
+      if (
+        !tabMime &&
+        storedBlob.size > 0 &&
+        storedBlob.size <= 512 * 1024 &&
+        !/\.(xlsx?|docx?|pptx?|csv|zip|rar|7z|exe|apk|pdf|png|jpe?g|webp|gif|mp3|mp4|wav|txt|json|js|css|md|xml|log)$/i.test(
+          entry.fileName || ''
+        )
+      ) {
+        try {
+          const head = await storedBlob.slice(0, 300).text();
+          if (/^\s*(<!doctype\s+html|<html[\s>])/i.test(head)) {
+            tabMime = 'text/html';
+          }
+        } catch {
+          /* ignore slice read error */
+        }
+      }
+
+      if (!tabMime) {
+        revokeFileCacheEntry(entry.id);
+        const result = { url: '', sig, isBrowserTab: false, mime: '', fileName: entry.fileName };
+        fileUrlCache.set(entry.id, result);
+        return result;
+      }
+
+      const finalMime =
+        tabMime === 'text/html'
+          ? 'text/html;charset=utf-8'
+          : tabMime || storedBlob.type || entry.fileMime || 'application/octet-stream';
+      const typedBlob = new Blob([storedBlob], { type: finalMime });
+      const url = URL.createObjectURL(typedBlob);
+
+      revokeFileCacheEntry(entry.id);
+      const result = { url, sig, isBrowserTab: true, mime: finalMime, fileName: entry.fileName };
+      fileUrlCache.set(entry.id, result);
+      syncCardFileLinks(entry.id, url);
+      return result;
+    })().finally(() => {
+      fileUrlPending.delete(entry.id);
+    });
+
+    fileUrlPending.set(entry.id, task);
+    return task;
+  };
+
+  const warmFileUrls = () => {
+    entries.forEach((e) => {
+      if (e.type === 'file' && resolveBrowserTabMime(e.fileName, e.fileMime)) {
+        ensureFileObjectUrl(e);
+      }
+    });
   };
 
   const blobToDataUrl = (blob) =>
@@ -480,6 +586,7 @@
       toast('Could not save in this browser');
     }
     render();
+  warmFileUrls();
     if (onEntriesChanged) onEntriesChanged();
   };
 
@@ -659,6 +766,13 @@
     if (e.type === 'file') {
       const ext = getFileExt(e.fileName, e.fileMime);
       const sizeStr = formatFileSize(e.fileSize);
+      const tabMime = resolveBrowserTabMime(e.fileName, e.fileMime);
+      const cached = fileUrlCache.get(e.id);
+      const openControl = tabMime
+        ? cached && cached.url
+          ? `<a class="b sm pri" href="${escapeHtml(cached.url)}" target="_blank" rel="noopener noreferrer" data-file-link="${safeId}">Open</a>`
+          : `<button type="button" class="b sm pri" data-open-file="${safeId}" data-file-link="${safeId}">Open</button>`
+        : `<button type="button" class="b sm pri" data-open-file="${safeId}">Open</button>`;
       return {
         bodyHtml: `<div class="file-card-row" data-open-file="${safeId}" title="Open ${escapeHtml(e.fileName)}">
             <span class="file-ext">${escapeHtml(ext)}</span>
@@ -667,7 +781,7 @@
               <div class="file-size">${escapeHtml(sizeStr)}${e.fileMime ? ` · ${escapeHtml(e.fileMime)}` : ''}</div>
             </div>
           </div>${e.note ? `<p class="note">${escapeHtml(e.note)}</p>` : ''}`,
-        primaryControl: `<div class="ia"><button type="button" class="b sm pri" data-open-file="${safeId}">Open</button><button type="button" class="b sm" data-download="${safeId}">Download</button>${
+        primaryControl: `<div class="ia">${openControl}<button type="button" class="b sm" data-download="${safeId}">Download</button>${
           e.note ? `<button type="button" class="b sm" data-view="${safeId}">Note</button>` : ''
         }</div>`
       };
@@ -765,12 +879,14 @@
     activeCategory = btn.dataset.cat;
     specialFilter = null;
     render();
+  warmFileUrls();
   });
 
   $('shown').addEventListener('click', (ev) => {
     if (ev.target.closest('#resetSpecialFilter')) {
       specialFilter = null;
       render();
+  warmFileUrls();
     }
   });
 
@@ -1254,6 +1370,10 @@
 
     pendingFile = null;
     pendingFileMeta = null;
+    revokeFileCacheEntry(item.id);
+    if (item.type === 'file') {
+      await ensureFileObjectUrl(item);
+    }
     saveEntries();
     if (orphanedFileId) deleteFileBlob(orphanedFileId);
     $('dlg').close();
@@ -1287,8 +1407,29 @@
     return true;
   };
 
+  const launchUrlInNewTab = (url) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
   const openFileEntry = (entry) => {
     if (!entry || entry.type !== 'file') return;
+    const cached = fileUrlCache.get(entry.id);
+    if (cached && cached.sig === fileEntrySig(entry)) {
+      if (cached.isBrowserTab) {
+        launchUrlInNewTab(cached.url);
+      } else {
+        toast('Downloading file to open…');
+        downloadFileEntry(entry);
+      }
+      return;
+    }
+
     const tabMime = resolveBrowserTabMime(entry.fileName, entry.fileMime);
     if (!tabMime) {
       toast('Downloading file to open…');
@@ -1296,28 +1437,28 @@
       return;
     }
 
-    // Open synchronously in the click gesture so Chrome does not block the new tab
+    // Open synchronously in the click gesture while IndexedDB finishes loading
     const tab = window.open('', '_blank');
-
-    getStoredBlobForEntry(entry).then((storedBlob) => {
-      if (!storedBlob) {
+    ensureFileObjectUrl(entry).then((res) => {
+      if (!res || !res.url) {
         if (tab && !tab.closed) tab.close();
         toast('File content is not available in this browser');
         return;
       }
-      const typedBlob = new Blob([storedBlob], {
-        type: tabMime === 'text/html' ? 'text/html;charset=utf-8' : tabMime
-      });
-      const blobUrl = URL.createObjectURL(typedBlob);
+      if (!res.isBrowserTab) {
+        if (tab && !tab.closed) tab.close();
+        toast('Downloading file to open…');
+        downloadFileEntry(entry);
+        return;
+      }
       if (tab && !tab.closed) {
         try {
-          tab.location.replace(blobUrl);
+          tab.location.replace(res.url);
           try {
             tab.opener = null;
           } catch {
             /* ignore */
           }
-          setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
           return;
         } catch {
           try {
@@ -1327,7 +1468,6 @@
           }
         }
       }
-      URL.revokeObjectURL(blobUrl);
       openViewDialog(entry);
       toast('Pop-up blocked — previewed here instead');
     });
@@ -1489,8 +1629,11 @@
     entries = entries.filter((x) => x.id !== pendingDeleteId);
     closeDeleteConfirm();
     saveEntries();
-    if (victim && victim.type === 'file' && victim.fileId) {
-      deleteFileBlob(victim.fileId);
+    if (victim) {
+      revokeFileCacheEntry(victim.id);
+      if (victim.type === 'file' && victim.fileId) {
+        deleteFileBlob(victim.fileId);
+      }
     }
     toast('Item deleted');
   });
@@ -1723,11 +1866,13 @@
       ev.stopPropagation();
       $('search').value = '';
       render();
+  warmFileUrls();
     }
   });
   $('clearSearch').addEventListener('click', () => {
     $('search').value = '';
     render();
+  warmFileUrls();
     $('search').focus();
   });
   if ($('typeFilter')) {
@@ -1736,6 +1881,7 @@
   $('sort').addEventListener('change', () => {
     saveSortMode($('sort').value);
     render();
+  warmFileUrls();
   });
 
   document.addEventListener('keydown', (ev) => {
@@ -1881,6 +2027,7 @@
         }
 
         saveEntries();
+        warmFileUrls();
         if (added > 0 && missingFileBodies > 0) {
           toast(`${added} imported (${missingFileBodies} file${missingFileBodies > 1 ? 's' : ''} need re-attach)`);
         } else if (added > 0 && skipped > 0) {
@@ -1899,6 +2046,7 @@
   });
 
   render();
+  warmFileUrls();
 
   /* ===== WALL-E Bot: Reactive Moods, Care, Priority Persistent Reminders, Quiz ===== */
   const WATER_GOAL_ML = 2500;
@@ -3029,6 +3177,7 @@
             specialFilter = 'duplicates';
             activeCategory = '';
             render();
+  warmFileUrls();
             toast(`Showing ${dupIds.size} duplicate links`);
           }
         ]);
@@ -3041,6 +3190,7 @@
             specialFilter = 'no-notes';
             activeCategory = '';
             render();
+  warmFileUrls();
             toast(`Showing ${missingNotesCount} items without notes`);
           }
         ]);
