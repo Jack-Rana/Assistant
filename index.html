@@ -245,7 +245,8 @@
       min-width: 0;
     }
 
-    .file-card-row[data-view] {
+    .file-card-row[data-view],
+    .file-card-row[data-open-file] {
       cursor: pointer;
     }
 
@@ -695,9 +696,10 @@
       </div>
       <div id="viewBody"></div>
       <div class="ma">
+        <button type="button" class="b pri" id="viewOpenBtn" hidden>Open</button>
         <button type="button" class="b" id="viewDownloadBtn" hidden>Download</button>
         <button type="button" class="b" id="viewCopyBtn">Copy</button>
-        <button type="button" class="b pri" id="viewDoneBtn">Close</button>
+        <button type="button" class="b" id="viewDoneBtn">Close</button>
       </div>
     </div>
   </dialog>
