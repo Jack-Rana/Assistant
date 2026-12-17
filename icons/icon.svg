@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#12897f" />
+      <stop offset="100%" stop-color="#07423d" />
+    </linearGradient>
+    <linearGradient id="bodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f6c152" />
+      <stop offset="100%" stop-color="#d4911a" />
+    </linearGradient>
+  </defs>
+
+  <!-- App squircle background -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgGrad)" />
+  <rect x="26" y="26" width="460" height="460" rx="106" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="4" />
+
+  <!-- Ground shadow -->
+  <ellipse cx="256" cy="432" rx="134" ry="18" fill="#000000" fill-opacity="0.24" />
+
+  <!-- Tank treads -->
+  <rect x="96" y="318" width="60" height="106" rx="26" fill="#1e293b" stroke="#0f172a" stroke-width="8" />
+  <circle cx="126" cy="348" r="11" fill="#94a3b8" />
+  <circle cx="126" cy="394" r="11" fill="#94a3b8" />
+  <rect x="356" y="318" width="60" height="106" rx="26" fill="#1e293b" stroke="#0f172a" stroke-width="8" />
+  <circle cx="386" cy="348" r="11" fill="#94a3b8" />
+  <circle cx="386" cy="394" r="11" fill="#94a3b8" />
+
+  <!-- Robotic arms with open grabber claws -->
+  <path d="M144 264H96v54" fill="none" stroke="#94a3b8" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M96 318l-14 16m14-16l14 16" stroke="#1e293b" stroke-width="10" stroke-linecap="round" />
+  <path d="M368 264h48v-54" fill="none" stroke="#94a3b8" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M416 210l-14-16m14 16l14-16" stroke="#1e293b" stroke-width="10" stroke-linecap="round" />
+
+  <!-- Compactor body -->
+  <rect x="144" y="232" width="224" height="170" rx="34" fill="url(#bodyGrad)" stroke="#8a5a08" stroke-width="8" />
+  <rect x="144" y="324" width="224" height="78" rx="26" fill="#c47f12" />
+  <rect x="166" y="252" width="180" height="62" rx="14" fill="#1e293b" />
+  <rect x="184" y="268" width="20" height="30" rx="6" fill="#2dd4bf" />
+  <rect x="214" y="268" width="20" height="30" rx="6" fill="#2dd4bf" />
+  <rect x="244" y="268" width="20" height="30" rx="6" fill="#2dd4bf" />
+  <circle cx="316" cy="283" r="14" fill="#f6c963" />
+  <path d="M192 360h128" stroke="#8a5a08" stroke-width="10" stroke-linecap="round" />
+
+  <!-- Neck & Binocular Head -->
+  <rect x="238" y="168" width="36" height="68" rx="14" fill="#64748b" stroke="#1e293b" stroke-width="7" />
+  <rect x="224" y="122" width="64" height="24" rx="10" fill="#475569" />
+
+  <g transform="translate(188 134) rotate(-8)">
+    <rect x="-54" y="-44" width="104" height="88" rx="34" fill="#e2e8f0" stroke="#1e293b" stroke-width="9" />
+    <circle cx="-2" cy="0" r="30" fill="#0f172a" />
+    <circle cx="-2" cy="0" r="18" fill="#2dd4bf" />
+    <circle cx="-9" cy="-8" r="7.5" fill="#ffffff" />
+  </g>
+
+  <g transform="translate(324 134) rotate(8)">
+    <rect x="-50" y="-44" width="104" height="88" rx="34" fill="#e2e8f0" stroke="#1e293b" stroke-width="9" />
+    <circle cx="2" cy="0" r="30" fill="#0f172a" />
+    <circle cx="2" cy="0" r="18" fill="#2dd4bf" />
+    <circle cx="-5" cy="-8" r="7.5" fill="#ffffff" />
+  </g>
+</svg>
