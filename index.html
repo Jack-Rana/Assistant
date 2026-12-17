@@ -225,12 +225,80 @@
       --txt: var(--ink);
     }
 
-    /* Multi-type form & photo preview */
+    /* Multi-type form, photo & file preview */
     .type-tabs {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(5, 1fr);
       gap: 6px;
       margin-bottom: 14px;
+    }
+
+    .file-card-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--chip);
+      border: 1px solid var(--line);
+      font-size: 12px;
+      min-width: 0;
+    }
+
+    .file-ext {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      padding: 3px 6px;
+      border-radius: 6px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      color: #0d9488;
+      flex-shrink: 0;
+    }
+
+    .file-meta {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .file-name {
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .file-size {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .card[data-type="file"] {
+      --card-acc: #10b981;
+    }
+
+    .view-media {
+      max-width: 100%;
+      width: 100%;
+      max-height: 62vh;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--chip);
+      margin-bottom: 12px;
+    }
+
+    .view-pdf {
+      width: 100%;
+      height: 62vh;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      margin-bottom: 12px;
+      background: var(--chip);
     }
 
     .photo-box {
@@ -468,6 +536,7 @@
           <option value="contact">👤 Contacts</option>
           <option value="note">📝 Notes</option>
           <option value="photo">🖼️ Photos</option>
+          <option value="file">📁 Files</option>
         </select>
         <select class="in sort" id="sort" aria-label="Sort items">
           <option value="new">Newest first</option>
@@ -504,6 +573,7 @@
         <button type="button" class="b sm" data-entry-type="contact" aria-pressed="false">👤 Contact</button>
         <button type="button" class="b sm" data-entry-type="note" aria-pressed="false">📝 Note</button>
         <button type="button" class="b sm" data-entry-type="photo" aria-pressed="false">🖼️ Photo</button>
+        <button type="button" class="b sm" data-entry-type="file" aria-pressed="false">📁 File</button>
       </div>
 
       <div class="field">
@@ -550,6 +620,21 @@
         </div>
       </div>
 
+      <div id="fileFields" hidden>
+        <div class="field">
+          <label for="anyFile">Select any file (PDF, Excel, Word, ZIP, Audio, Video, Code, etc.) *</label>
+          <div class="photo-box">
+            <input id="anyFile" type="file" class="in">
+            <div class="file-card-row" id="fileInfo" hidden></div>
+            <div class="photo-actions">
+              <button type="button" class="b sm" id="clearAnyFileBtn" hidden>Remove file</button>
+            </div>
+          </div>
+          <p class="hint" style="margin-top:6px;">Stored locally in your browser's file storage (IndexedDB).</p>
+          <div class="field-err" id="fileErr" role="alert" hidden></div>
+        </div>
+      </div>
+
       <div class="row2">
         <div class="field">
           <label for="cat">Collection</label>
@@ -570,6 +655,8 @@
             <option value="📧">📧 Email</option>
             <option value="📝">📝 Note</option>
             <option value="🖼️">🖼️ Photo</option>
+            <option value="📄">📄 File</option>
+            <option value="📦">📦 Archive</option>
           </select>
         </div>
       </div>
@@ -597,6 +684,7 @@
       </div>
       <div id="viewBody"></div>
       <div class="ma">
+        <button type="button" class="b" id="viewDownloadBtn" hidden>Download</button>
         <button type="button" class="b" id="viewCopyBtn">Copy</button>
         <button type="button" class="b pri" id="viewDoneBtn">Close</button>
       </div>
