@@ -23,6 +23,8 @@
   const FILE_DB_NAME = 'linkDiaryFiles_v1';
   const FILE_STORE_NAME = 'files';
   const MAX_EXPORT_FILE_BYTES = Math.round(1.5 * 1024 * 1024);
+  const MAX_INLINE_FALLBACK_BYTES = 750 * 1024;
+  const MAX_BUFFER_COPY_BYTES = 40 * 1024 * 1024;
   const SAFE_IMAGE_MIMES = new Set([
     'image/png',
     'image/jpeg',
@@ -154,6 +156,28 @@
     }
   };
 
+  const fileToStandaloneBlob = async (file, fallbackMime = '') => {
+    if (!file) return null;
+    const mime = String(file.type || fallbackMime || 'application/octet-stream').trim();
+    if (typeof file.arrayBuffer === 'function' && (Number(file.size) || 0) <= MAX_BUFFER_COPY_BYTES) {
+      try {
+        const buf = await file.arrayBuffer();
+        return new Blob([buf], { type: mime });
+      } catch {
+        // Fall back to direct Blob slice/file reference
+      }
+    }
+    return file;
+  };
+
+  const getStoredBlobForEntry = async (entry) => {
+    if (!entry || entry.type !== 'file') return null;
+    const rec = await getFileBlob(entry.fileId || entry.id);
+    if (rec && rec.blob) return rec.blob;
+    if (entry.fileData) return dataUrlToBlob(entry.fileData, entry.fileMime);
+    return null;
+  };
+
   const blobToDataUrl = (blob) =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -283,6 +307,7 @@
     let fileName = '';
     let fileSize = 0;
     let fileMime = '';
+    let fileData = '';
     let name = String(raw.name ?? '').trim().slice(0, 70);
 
     if (type === 'link') {
@@ -306,6 +331,13 @@
       fileSize = Math.max(0, Math.floor(Number(raw.fileSize) || 0));
       fileMime = String(raw.fileMime ?? '').trim().slice(0, 120);
       fileId = String(raw.fileId ?? rawId).trim().slice(0, 80) || rawId;
+      if (
+        typeof raw.fileData === 'string' &&
+        raw.fileData.length <= 1.1 * 1024 * 1024 &&
+        /^data:[^;,]+;base64,[A-Za-z0-9+/=]+$/i.test(raw.fileData)
+      ) {
+        fileData = raw.fileData;
+      }
       if (!fileName) return null;
       if (!name) name = fileName.slice(0, 70);
     }
@@ -321,6 +353,7 @@
       fileName,
       fileSize,
       fileMime,
+      ...(fileData ? { fileData } : {}),
       name,
       category,
       icon,
@@ -585,7 +618,7 @@
               <div class="file-size">${escapeHtml(sizeStr)}${e.fileMime ? ` · ${escapeHtml(e.fileMime)}` : ''}</div>
             </div>
           </div>${e.note ? `<p class="note">${escapeHtml(e.note)}</p>` : ''}`,
-        primaryControl: `<button type="button" class="b sm pri" data-download="${safeId}">Download</button>`
+        primaryControl: `<div class="ia"><button type="button" class="b sm pri" data-view="${safeId}">Open</button><button type="button" class="b sm" data-download="${safeId}">Download</button></div>`
       };
     }
 
@@ -1040,6 +1073,7 @@
     let fileNameVal = '';
     let fileSizeVal = 0;
     let fileMimeVal = '';
+    let fileDataVal = '';
 
     if (type === 'link') {
       validUrl = normalizeInputUrl($('url').value) || '';
@@ -1090,6 +1124,7 @@
         fileNameVal = existing.fileName;
         fileSizeVal = existing.fileSize;
         fileMimeVal = existing.fileMime;
+        fileDataVal = existing.fileData || '';
       }
     }
 
@@ -1108,20 +1143,25 @@
         saveBtn.textContent = 'Saving…';
       }
       try {
-        await putFileBlob(fileIdVal || itemId, pendingFile, pendingFileMeta);
+        const blobToSave = await fileToStandaloneBlob(pendingFile, fileMimeVal);
         fileIdVal = fileIdVal || itemId;
+        try {
+          await putFileBlob(fileIdVal, blobToSave, pendingFileMeta);
+          fileDataVal = '';
+        } catch (idbErr) {
+          if (blobToSave && blobToSave.size <= MAX_INLINE_FALLBACK_BYTES) {
+            fileDataVal = await blobToDataUrl(blobToSave);
+          } else {
+            throw idbErr;
+          }
+        }
       } catch (err) {
         $('fileErr').textContent =
           err && err.name === 'QuotaExceededError'
             ? 'Not enough browser storage space for this file.'
-            : 'Could not save this file in browser storage.';
+            : 'Could not save this file in browser storage (try Chrome/Edge or a smaller file).';
         $('fileErr').hidden = false;
         $('anyFile').focus();
-        isSubmittingForm = false;
-        if (saveBtn) {
-          saveBtn.disabled = false;
-          saveBtn.textContent = prevBtnText;
-        }
         return;
       } finally {
         isSubmittingForm = false;
@@ -1143,6 +1183,7 @@
       fileName: type === 'file' ? fileNameVal : '',
       fileSize: type === 'file' ? fileSizeVal : 0,
       fileMime: type === 'file' ? fileMimeVal : '',
+      ...(type === 'file' && fileDataVal ? { fileData: fileDataVal } : {}),
       name: nameVal.slice(0, 70),
       category: CATEGORIES.includes($('cat').value) ? $('cat').value : DEFAULT_CATEGORY,
       icon: ICONS.includes($('icon').value) ? $('icon').value : TYPE_DEFAULTS[type].icon,
@@ -1179,15 +1220,15 @@
 
   const downloadFileEntry = async (entry) => {
     if (!entry || entry.type !== 'file') return false;
-    const rec = await getFileBlob(entry.fileId || entry.id);
-    if (!rec || !rec.blob) {
+    const blob = await getStoredBlobForEntry(entry);
+    if (!blob) {
       toast('File content is not available in this browser');
       return false;
     }
-    const blobUrl = URL.createObjectURL(rec.blob);
+    const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = entry.fileName || rec.name || 'download';
+    a.download = entry.fileName || 'download';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1237,25 +1278,25 @@
       }`;
       $('viewDlg').showModal();
 
-      const rec = await getFileBlob(entry.fileId || entry.id);
+      const storedBlob = await getStoredBlobForEntry(entry);
       if (viewingEntryId !== entry.id || !$('viewDlg').open) return;
 
       const statusEl = $('fileViewStatus');
-      if (!rec || !rec.blob) {
+      if (!storedBlob) {
         if (statusEl) statusEl.textContent = 'File content not found in this browser. Re-attach the file via Edit.';
         return;
       }
 
-      const mime = String(entry.fileMime || rec.blob.type || '').toLowerCase();
+      const mime = String(entry.fileMime || storedBlob.type || '').toLowerCase();
       if (SAFE_IMAGE_MIMES.has(mime)) {
-        activePreviewUrl = URL.createObjectURL(rec.blob);
+        activePreviewUrl = URL.createObjectURL(storedBlob);
         const img = document.createElement('img');
         img.className = 'view-photo';
         img.src = activePreviewUrl;
         img.alt = entry.name;
         if (statusEl) statusEl.replaceWith(img);
       } else if (mime === 'application/pdf' || ext === 'PDF') {
-        const pdfBlob = mime === 'application/pdf' ? rec.blob : new Blob([rec.blob], { type: 'application/pdf' });
+        const pdfBlob = mime === 'application/pdf' ? storedBlob : new Blob([storedBlob], { type: 'application/pdf' });
         activePreviewUrl = URL.createObjectURL(pdfBlob);
         const frame = document.createElement('iframe');
         frame.className = 'view-pdf';
@@ -1263,22 +1304,22 @@
         frame.title = entry.fileName;
         if (statusEl) statusEl.replaceWith(frame);
       } else if (mime.startsWith('video/')) {
-        activePreviewUrl = URL.createObjectURL(rec.blob);
+        activePreviewUrl = URL.createObjectURL(storedBlob);
         const video = document.createElement('video');
         video.className = 'view-media';
         video.controls = true;
         video.src = activePreviewUrl;
         if (statusEl) statusEl.replaceWith(video);
       } else if (mime.startsWith('audio/')) {
-        activePreviewUrl = URL.createObjectURL(rec.blob);
+        activePreviewUrl = URL.createObjectURL(storedBlob);
         const audio = document.createElement('audio');
         audio.className = 'view-media';
         audio.controls = true;
         audio.src = activePreviewUrl;
         if (statusEl) statusEl.replaceWith(audio);
       } else if (mime.startsWith('text/') || mime === 'application/json' || PREVIEW_TEXT_EXTS.has(ext)) {
-        if (rec.blob.size <= 250 * 1024) {
-          const textContent = await rec.blob.text();
+        if (storedBlob.size <= 250 * 1024) {
+          const textContent = await storedBlob.text();
           if (viewingEntryId !== entry.id || !$('viewDlg').open) return;
           const pre = document.createElement('pre');
           pre.className = 'view-note';
@@ -1606,16 +1647,16 @@
     let skippedLargeFiles = 0;
     for (const entry of entries) {
       if (entry.type === 'file') {
-        const rec = await getFileBlob(entry.fileId || entry.id);
-        if (rec && rec.blob && rec.blob.size <= MAX_EXPORT_FILE_BYTES) {
+        const storedBlob = await getStoredBlobForEntry(entry);
+        if (storedBlob && storedBlob.size <= MAX_EXPORT_FILE_BYTES) {
           try {
-            const fileData = await blobToDataUrl(rec.blob);
+            const fileData = await blobToDataUrl(storedBlob);
             out.push({ ...entry, fileData });
             continue;
           } catch {
             skippedLargeFiles += 1;
           }
-        } else if (rec && rec.blob) {
+        } else if (storedBlob) {
           skippedLargeFiles += 1;
         }
       }
@@ -1710,8 +1751,9 @@
                     type: sanitized.fileMime,
                     size: restoredBlob.size || sanitized.fileSize
                   });
+                  delete sanitized.fileData;
                 } catch {
-                  missingFileBodies += 1;
+                  if (!sanitized.fileData) missingFileBodies += 1;
                 }
               } else {
                 missingFileBodies += 1;
