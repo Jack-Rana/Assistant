@@ -35,9 +35,58 @@
     'image/avif'
   ]);
   const PREVIEW_TEXT_EXTS = new Set([
-    'TXT', 'MD', 'CSV', 'JSON', 'LOG', 'JS', 'TS', 'CSS', 'HTML', 'HTM', 'XML', 'PY', 'YML', 'YAML', 'INI', 'SQL'
+    'TXT', 'MD', 'CSV', 'JSON', 'LOG', 'JS', 'TS', 'CSS', 'XML', 'PY', 'YML', 'YAML', 'INI', 'SQL'
   ]);
+  const BROWSER_INLINE_EXT_MIME = {
+    HTML: 'text/html',
+    HTM: 'text/html',
+    PDF: 'application/pdf',
+    SVG: 'image/svg+xml',
+    PNG: 'image/png',
+    JPG: 'image/jpeg',
+    JPEG: 'image/jpeg',
+    WEBP: 'image/webp',
+    GIF: 'image/gif',
+    BMP: 'image/bmp',
+    AVIF: 'image/avif',
+    ICO: 'image/x-icon',
+    MP4: 'video/mp4',
+    WEBM: 'video/webm',
+    OGV: 'video/ogg',
+    MOV: 'video/mp4',
+    MP3: 'audio/mpeg',
+    WAV: 'audio/wav',
+    OGG: 'audio/ogg',
+    M4A: 'audio/mp4',
+    TXT: 'text/plain',
+    LOG: 'text/plain',
+    MD: 'text/plain',
+    JSON: 'application/json',
+    XML: 'application/xml',
+    CSS: 'text/plain',
+    JS: 'text/plain'
+  };
   let fileDbPromise = null;
+
+  const resolveBrowserTabMime = (fileName, fileMime = '') => {
+    const ext = getFileExt(fileName, fileMime);
+    if (BROWSER_INLINE_EXT_MIME[ext]) return BROWSER_INLINE_EXT_MIME[ext];
+    const mime = String(fileMime || '').toLowerCase().split(';')[0].trim();
+    if (!mime) return null;
+    if (
+      mime === 'text/html' ||
+      mime === 'application/pdf' ||
+      mime === 'text/plain' ||
+      mime === 'application/json' ||
+      mime === 'application/xml' ||
+      mime.startsWith('image/') ||
+      mime.startsWith('video/') ||
+      mime.startsWith('audio/')
+    ) {
+      return mime;
+    }
+    return null;
+  };
 
   const formatFileSize = (bytes) => {
     const b = Math.max(0, Number(bytes) || 0);
@@ -611,14 +660,16 @@
       const ext = getFileExt(e.fileName, e.fileMime);
       const sizeStr = formatFileSize(e.fileSize);
       return {
-        bodyHtml: `<div class="file-card-row" data-view="${safeId}" title="${escapeHtml(e.fileName)}">
+        bodyHtml: `<div class="file-card-row" data-open-file="${safeId}" title="Open ${escapeHtml(e.fileName)}">
             <span class="file-ext">${escapeHtml(ext)}</span>
             <div class="file-meta">
               <div class="file-name">${escapeHtml(e.fileName)}</div>
               <div class="file-size">${escapeHtml(sizeStr)}${e.fileMime ? ` · ${escapeHtml(e.fileMime)}` : ''}</div>
             </div>
           </div>${e.note ? `<p class="note">${escapeHtml(e.note)}</p>` : ''}`,
-        primaryControl: `<div class="ia"><button type="button" class="b sm pri" data-view="${safeId}">Open</button><button type="button" class="b sm" data-download="${safeId}">Download</button></div>`
+        primaryControl: `<div class="ia"><button type="button" class="b sm pri" data-open-file="${safeId}">Open</button><button type="button" class="b sm" data-download="${safeId}">Download</button>${
+          e.note ? `<button type="button" class="b sm" data-view="${safeId}">Note</button>` : ''
+        }</div>`
       };
     }
 
@@ -1236,10 +1287,57 @@
     return true;
   };
 
+  const openFileEntry = (entry) => {
+    if (!entry || entry.type !== 'file') return;
+    const tabMime = resolveBrowserTabMime(entry.fileName, entry.fileMime);
+    if (!tabMime) {
+      toast('Downloading file to open…');
+      downloadFileEntry(entry);
+      return;
+    }
+
+    // Open synchronously in the click gesture so Chrome does not block the new tab
+    const tab = window.open('', '_blank');
+
+    getStoredBlobForEntry(entry).then((storedBlob) => {
+      if (!storedBlob) {
+        if (tab && !tab.closed) tab.close();
+        toast('File content is not available in this browser');
+        return;
+      }
+      const typedBlob = new Blob([storedBlob], {
+        type: tabMime === 'text/html' ? 'text/html;charset=utf-8' : tabMime
+      });
+      const blobUrl = URL.createObjectURL(typedBlob);
+      if (tab && !tab.closed) {
+        try {
+          tab.location.replace(blobUrl);
+          try {
+            tab.opener = null;
+          } catch {
+            /* ignore */
+          }
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+          return;
+        } catch {
+          try {
+            tab.close();
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      URL.revokeObjectURL(blobUrl);
+      openViewDialog(entry);
+      toast('Pop-up blocked — previewed here instead');
+    });
+  };
+
   const openViewDialog = async (entry) => {
     revokeActivePreviewUrl();
     viewingEntryId = entry.id;
     $('viewTitle').textContent = entry.name;
+    $('viewOpenBtn').hidden = entry.type !== 'file';
     $('viewDownloadBtn').hidden = entry.type !== 'file';
     const body = $('viewBody');
     if (entry.type === 'photo') {
@@ -1288,7 +1386,16 @@
       }
 
       const mime = String(entry.fileMime || storedBlob.type || '').toLowerCase();
-      if (SAFE_IMAGE_MIMES.has(mime)) {
+      if (mime === 'text/html' || ext === 'HTML' || ext === 'HTM') {
+        const htmlBlob = new Blob([storedBlob], { type: 'text/html;charset=utf-8' });
+        activePreviewUrl = URL.createObjectURL(htmlBlob);
+        const frame = document.createElement('iframe');
+        frame.className = 'view-pdf';
+        frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+        frame.src = activePreviewUrl;
+        frame.title = entry.fileName;
+        if (statusEl) statusEl.replaceWith(frame);
+      } else if (SAFE_IMAGE_MIMES.has(mime)) {
         activePreviewUrl = URL.createObjectURL(storedBlob);
         const img = document.createElement('img');
         img.className = 'view-photo';
@@ -1317,7 +1424,7 @@
         audio.controls = true;
         audio.src = activePreviewUrl;
         if (statusEl) statusEl.replaceWith(audio);
-      } else if (mime.startsWith('text/') || mime === 'application/json' || PREVIEW_TEXT_EXTS.has(ext)) {
+      } else if ((mime.startsWith('text/') && mime !== 'text/html') || mime === 'application/json' || PREVIEW_TEXT_EXTS.has(ext)) {
         if (storedBlob.size <= 250 * 1024) {
           const textContent = await storedBlob.text();
           if (viewingEntryId !== entry.id || !$('viewDlg').open) return;
@@ -1342,6 +1449,10 @@
   $('viewDlg').addEventListener('close', revokeActivePreviewUrl);
   $('viewDlg').addEventListener('click', (ev) => {
     if (ev.target === $('viewDlg')) $('viewDlg').close();
+  });
+  $('viewOpenBtn').addEventListener('click', () => {
+    const entry = entries.find((x) => x.id === viewingEntryId);
+    if (entry) openFileEntry(entry);
   });
   $('viewDownloadBtn').addEventListener('click', async () => {
     const entry = entries.find((x) => x.id === viewingEntryId);
@@ -1585,7 +1696,9 @@
     };
 
     let entry;
-    if ((entry = findByAttr('view'))) {
+    if ((entry = findByAttr('open-file'))) {
+      openFileEntry(entry);
+    } else if ((entry = findByAttr('view'))) {
       openViewDialog(entry);
     } else if ((entry = findByAttr('download'))) {
       await downloadFileEntry(entry);
